@@ -1,11 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:provider/provider.dart';
 
 import '../../services/auth_service.dart';
 import '../../theme/app_colors.dart';
+import '../../widgets/clay.dart';
 import '../../widgets/glass_card.dart';
 import '../../widgets/gradient_background.dart';
+import 'edit_profile_sheet.dart';
+import 'home_widget_setting.dart';
+import 'reminder_setting.dart';
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
@@ -54,7 +59,7 @@ class ProfileScreen extends StatelessWidget {
                         vertical: 6,
                       ),
                       decoration: BoxDecoration(
-                        color: AppColors.primary.withValues(alpha: 0.1),
+                        color: AppColors.clayLavender,
                         borderRadius: BorderRadius.circular(999),
                       ),
                       child: Row(
@@ -63,7 +68,7 @@ class ProfileScreen extends StatelessWidget {
                           const Icon(
                             PhosphorIconsFill.robot,
                             size: 16,
-                            color: AppColors.primary,
+                            color: AppColors.clayLavenderInk,
                           ),
                           const SizedBox(width: 6),
                           Text(
@@ -73,7 +78,7 @@ class ProfileScreen extends StatelessWidget {
                             style: const TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w700,
-                              color: AppColors.primary,
+                              color: AppColors.clayLavenderInk,
                             ),
                           ),
                         ],
@@ -82,9 +87,24 @@ class ProfileScreen extends StatelessWidget {
                     const SizedBox(height: 16),
                     SizedBox(
                       width: double.infinity,
-                      child: ElevatedButton(
-                        onPressed: () {},
-                        child: const Text('Edit Profile'),
+                      child: ElevatedButton.icon(
+                        onPressed: user == null
+                            ? null
+                            : () async {
+                                final saved = await EditProfileSheet.show(
+                                  context,
+                                  user,
+                                );
+                                if (saved == true && context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text('Profile updated.'),
+                                    ),
+                                  );
+                                }
+                              },
+                        icon: const Icon(PhosphorIconsBold.pencilSimple),
+                        label: const Text('Edit Profile'),
                       ),
                     ),
                   ],
@@ -92,22 +112,22 @@ class ProfileScreen extends StatelessWidget {
               ),
               const SizedBox(height: 20),
               GlassCard(
-                borderColor: AppColors.primary.withValues(alpha: 0.2),
+                color: AppColors.clayLavender,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
-                        const Icon(
-                          PhosphorIconsFill.robot,
-                          color: AppColors.primary,
+                        const ClayIconBadge(
+                          icon: PhosphorIconsFill.robot,
+                          color: AppColors.claySurface,
+                          iconColor: AppColors.clayLavenderInk,
+                          size: 38,
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 12),
                         Text(
                           'Kai Companion Settings',
-                          style: textTheme.headlineSmall?.copyWith(
-                            color: AppColors.primary,
-                          ),
+                          style: textTheme.headlineSmall,
                         ),
                       ],
                     ),
@@ -154,6 +174,20 @@ class ProfileScreen extends StatelessWidget {
                   ),
                 ],
               ),
+              const SizedBox(height: 16),
+              Text(
+                'HOME SCREEN',
+                style: textTheme.labelMedium?.copyWith(letterSpacing: 1.5),
+              ),
+              const SizedBox(height: 8),
+              const HomeWidgetSetting(),
+              const SizedBox(height: 16),
+              Text(
+                'REMINDERS',
+                style: textTheme.labelMedium?.copyWith(letterSpacing: 1.5),
+              ),
+              const SizedBox(height: 8),
+              const ReminderSetting(),
               const SizedBox(height: 16),
               _SettingsGroup(
                 title: 'Therapy',
@@ -207,6 +241,11 @@ class ProfileScreen extends StatelessWidget {
                     icon: PhosphorIconsFill.lockKey,
                     label: 'AI Privacy Policy',
                   ),
+                  _SettingsItem(
+                    icon: PhosphorIconsFill.scroll,
+                    label: 'Terms of Care',
+                    route: '/terms?review=1',
+                  ),
                 ],
               ),
               const SizedBox(height: 16),
@@ -254,11 +293,15 @@ class _SettingsItem {
     required this.icon,
     required this.label,
     this.danger = false,
+    this.route,
   });
 
   final IconData icon;
   final String label;
   final bool danger;
+
+  /// Pushed on tap; null = not built yet.
+  final String? route;
 }
 
 class _SettingsGroup extends StatelessWidget {
@@ -290,7 +333,7 @@ class _SettingsGroup extends StatelessWidget {
               child: ListTile(
                 leading: Icon(
                   item.icon,
-                  color: item.danger ? AppColors.tertiary : AppColors.primary,
+                  color: item.danger ? AppColors.tertiary : AppColors.ink,
                 ),
                 title: Text(
                   item.label,
@@ -302,7 +345,9 @@ class _SettingsGroup extends StatelessWidget {
                   PhosphorIconsBold.caretRight,
                   color: item.danger ? AppColors.tertiary : AppColors.outline,
                 ),
-                onTap: () {},
+                onTap: item.route == null
+                    ? () {}
+                    : () => context.push(item.route!),
               ),
             ),
           ),

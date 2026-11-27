@@ -1,13 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- ChatConnect home screen widget (claymorphism, matches the app).
+     Filled in by ChatConnectWidgetProvider.kt; every tappable view below
+     opens the app through a chatconnect:// link handled in app_router.dart.
+     Privacy: the widget never spells out the student's mood, since anyone
+     glancing at the phone can see it — today's emoji only gets a soft
+     highlight. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_container"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
     android:background="@drawable/widget_background"
-    android:padding="16dp">
+    android:paddingStart="16dp"
+    android:paddingEnd="16dp"
+    android:paddingTop="14dp"
+    android:paddingBottom="16dp">
 
-    <!-- Brand header -->
+    <!-- Greeting + streak -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -15,28 +24,48 @@
         android:gravity="center_vertical">
 
         <ImageView
-            android:layout_width="16dp"
-            android:layout_height="16dp"
+            android:layout_width="18dp"
+            android:layout_height="18dp"
             android:src="@drawable/ic_launcher_foreground"
-            android:scaleType="fitCenter" />
+            android:scaleType="fitCenter"
+            android:importantForAccessibility="no" />
 
         <TextView
-            android:layout_width="wrap_content"
+            android:id="@+id/widget_greeting"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_weight="1"
             android:layout_marginStart="6dp"
             android:text="@string/widget_brand"
-            android:textColor="#5B3A8C"
+            android:textColor="#2B2530"
             android:textSize="14sp"
             android:textStyle="bold"
             android:fontFamily="sans-serif-medium"
-            android:letterSpacing="0.03" />
+            android:maxLines="1"
+            android:ellipsize="end" />
+
+        <TextView
+            android:id="@+id/widget_streak"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/widget_pill"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:paddingTop="3dp"
+            android:paddingBottom="5dp"
+            android:textColor="#C0623F"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
     </LinearLayout>
 
-    <!-- Quote block: a large decorative quotation mark beside the text -->
+    <!-- Quote -->
     <LinearLayout
+        android:id="@+id/widget_quote_area"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:layout_marginTop="8dp"
         android:orientation="horizontal">
 
         <TextView
@@ -44,16 +73,17 @@
             android:layout_height="wrap_content"
             android:text="“"
             android:textColor="#7C5DAD"
-            android:textSize="42sp"
+            android:textSize="34sp"
             android:fontFamily="serif"
             android:textStyle="bold"
-            android:includeFontPadding="false" />
+            android:includeFontPadding="false"
+            android:importantForAccessibility="no" />
 
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:layout_marginStart="6dp"
+            android:layout_marginStart="4dp"
             android:orientation="vertical">
 
             <TextView
@@ -61,25 +91,78 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/widget_default_quote"
-                android:textColor="#1E1329"
-                android:textSize="20sp"
+                android:textColor="#2B2530"
+                android:textSize="16sp"
                 android:fontFamily="serif"
                 android:textStyle="italic"
-                android:lineSpacingMultiplier="1.1"
-                android:maxLines="4"
+                android:lineSpacingMultiplier="1.08"
+                android:maxLines="3"
                 android:ellipsize="end" />
 
             <TextView
                 android:id="@+id/widget_quote_author"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="4dp"
                 android:gravity="end"
                 android:text="@string/widget_default_author"
-                android:textColor="#4A4152"
-                android:textSize="15sp"
-                android:fontFamily="sans-serif-medium" />
+                android:textColor="#6E6574"
+                android:textSize="12sp"
+                android:fontFamily="sans-serif-medium"
+                android:maxLines="1"
+                android:ellipsize="end" />
         </LinearLayout>
+    </LinearLayout>
+
+    <!-- Quick mood check-in -->
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="@string/widget_mood_prompt"
+        android:textColor="#6E6574"
+        android:textSize="12sp"
+        android:fontFamily="sans-serif-medium" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:orientation="horizontal">
+
+        <TextView android:id="@+id/widget_mood_happy" style="@style/WidgetMoodButton"
+            android:text="😊" android:contentDescription="Log mood: Happy" />
+        <TextView android:id="@+id/widget_mood_okay" style="@style/WidgetMoodButton"
+            android:text="😐" android:contentDescription="Log mood: Okay" />
+        <TextView android:id="@+id/widget_mood_sad" style="@style/WidgetMoodButton"
+            android:text="😔" android:contentDescription="Log mood: Sad" />
+        <TextView android:id="@+id/widget_mood_angry" style="@style/WidgetMoodButton"
+            android:text="😡" android:contentDescription="Log mood: Angry" />
+        <TextView android:id="@+id/widget_mood_anxious" style="@style/WidgetMoodButton"
+            android:layout_marginEnd="0dp"
+            android:text="😰" android:contentDescription="Log mood: Anxious" />
+    </LinearLayout>
+
+    <!-- Shortcuts -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:orientation="horizontal">
+
+        <TextView android:id="@+id/widget_btn_kai" style="@style/WidgetActionButton"
+            android:background="@drawable/widget_pill_kai"
+            android:textColor="#6A4BA0"
+            android:text="@string/widget_action_kai" />
+        <TextView android:id="@+id/widget_btn_breathe" style="@style/WidgetActionButton"
+            android:background="@drawable/widget_pill_breathe"
+            android:textColor="#3A72B8"
+            android:text="@string/widget_action_breathe" />
+        <TextView android:id="@+id/widget_btn_sos" style="@style/WidgetActionButton"
+            android:layout_marginEnd="0dp"
+            android:background="@drawable/widget_pill_sos"
+            android:textColor="#C04A6E"
+            android:text="@string/widget_action_sos" />
     </LinearLayout>
 
 </LinearLayout>

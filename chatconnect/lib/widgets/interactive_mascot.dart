@@ -36,9 +36,16 @@ class InteractiveMascot extends StatefulWidget {
     this.moodLabel,
     this.moodState = MascotMood.neutral,
     this.enableSpeechBubble = true,
+    this.halfBody = false,
   });
 
   final double size;
+
+  /// Uses the half-body "peeking" art (assets/mascot/peek_*.png), with the
+  /// pose picked from [moodLabel], instead of the full-body poses. Used in
+  /// the dashboard's quote-of-the-day card, where the capybara peeks over
+  /// the card's bottom edge.
+  final bool halfBody;
   final bool draggable;
 
   /// One of the dashboard mood labels — tints the speech bubble to match.
@@ -114,6 +121,11 @@ class InteractiveMascotState extends State<InteractiveMascot>
   late final Animation<double> _successScale;
   late final Animation<double> _successOpacity;
 
+  // Per-mood reaction to the dashboard's "How are you feeling?" buttons —
+  // see reactToMood. Null when no reaction is playing.
+  late final AnimationController _reactController;
+  _MoodReaction? _reaction;
+
   final _random = Random();
   Offset? _position;
   String? _bubbleText;
@@ -129,6 +141,7 @@ class InteractiveMascotState extends State<InteractiveMascot>
   /// pose. Checked every animated frame (see [_buildMascot]'s AnimatedBuilder)
   /// so it reverts automatically once the triggering animation finishes.
   String _currentPoseAsset() {
+    if (widget.halfBody) return _halfBodyPoseAsset();
     if (_successController.isAnimating) return 'assets/mascot/success.png';
     if (_heartController.isAnimating) return 'assets/mascot/tap.png';
     if (_isBreathingExercise) {
@@ -146,6 +159,27 @@ class InteractiveMascotState extends State<InteractiveMascot>
       case MascotMood.heavy:
         return 'assets/mascot/heavy.png';
     }
+  }
+
+  /// Half-body version of [_currentPoseAsset]. There's no angry or anxious
+  /// peek art, so those use the closest calm reactions: "thinking" for Angry
+  /// (pause and think it through) and "shy" for Anxious (soft, reassuring).
+  String _halfBodyPoseAsset() {
+    final reaction = _reaction;
+    if (reaction != null && _reactController.isAnimating) {
+      return reaction.poseAt(_reactController.value);
+    }
+    if (_successController.isAnimating) return 'assets/mascot/peek_happy.png';
+    if (_heartController.isAnimating) return 'assets/mascot/peek_shy.png';
+    if (_isBreathingExercise) return 'assets/mascot/peek_peaceful.png';
+    return switch (widget.moodLabel) {
+      'Happy' => 'assets/mascot/peek_happy.png',
+      'Okay' => 'assets/mascot/peek_peaceful.png',
+      'Sad' => 'assets/mascot/peek_sleepy.png',
+      'Angry' => 'assets/mascot/peek_thinking.png',
+      'Anxious' => 'assets/mascot/peek_shy.png',
+      _ => 'assets/mascot/peek_curious.png',
+    };
   }
 
   @override
@@ -232,6 +266,13 @@ class InteractiveMascotState extends State<InteractiveMascot>
       TweenSequenceItem(weight: 1, tween: Tween(begin: 1.0, end: 0.45)),
       TweenSequenceItem(weight: 1, tween: Tween(begin: 0.45, end: 1.0)),
     ]).animate(_successController);
+
+    _reactController = AnimationController(vsync: this)
+      ..addStatusListener((status) {
+        if (status == AnimationStatus.completed && mounted) {
+          setState(() => _reaction = null);
+        }
+      });
 
     if (widget.enableSpeechBubble) _scheduleNextSneak();
   }
@@ -321,6 +362,7 @@ class InteractiveMascotState extends State<InteractiveMascot>
     _tiltController.dispose();
     _heartController.dispose();
     _successController.dispose();
+    _reactController.dispose();
     _bubbleTimer?.cancel();
     _idleTimer?.cancel();
     _tiltResetTimer?.cancel();
@@ -395,6 +437,18 @@ class InteractiveMascotState extends State<InteractiveMascot>
     _successController.forward(from: 0);
   }
 
+  /// Plays a short reaction to a mood the user just logged on the
+  /// dashboard: a matching face, a mood-appropriate motion, and a few
+  /// floating emotes. Low moods get gentle, supportive reactions (a lean-in,
+  /// a slow breath) rather than anything celebratory.
+  void reactToMood(String moodLabel) {
+    final reaction = _MoodReaction.forLabel(moodLabel);
+    setState(() => _reaction = reaction);
+    _reactController.duration = reaction.duration;
+    _reactController.forward(from: 0);
+    if (reaction.bounce) _bounce();
+  }
+
   /// Overrides the idle breathing loop with an explicit 4s-inhale /
   /// 4s-hold / 4s-exhale pacing guide, looping until [stopBreathingExercise]
   /// is called.
@@ -441,6 +495,32 @@ class InteractiveMascotState extends State<InteractiveMascot>
     );
   }
 
+  /// One floating emote: starts staggered, rises from the mascot's head
+  /// while drifting outward, and fades out.
+  List<Widget> _emote(String emoji, int index, int count, double t) {
+    const span = 0.6;
+    final start = count == 1 ? 0.0 : index * (1 - span) / (count - 1);
+    final p = ((t - start) / span).clamp(0.0, 1.0);
+    if (p <= 0 || p >= 1) return const [];
+    final spread = count == 1 ? 0.0 : (index / (count - 1)) * 2 - 1; // -1..1
+    final opacity = p < 0.2 ? p / 0.2 : (1 - p) / 0.8;
+    return [
+      Positioned(
+        top: -6 - 46 * Curves.easeOut.transform(p),
+        left: widget.size / 2 - 11 + spread * 30 * p,
+        child: IgnorePointer(
+          child: Opacity(
+            opacity: opacity.clamp(0.0, 1.0),
+            child: Transform.scale(
+              scale: 0.6 + 0.5 * Curves.easeOutBack.transform(p),
+              child: Text(emoji, style: const TextStyle(fontSize: 20)),
+            ),
+          ),
+        ),
+      ),
+    ];
+  }
+
   Widget _buildMascot({required GestureDragUpdateCallback? onPanUpdate}) {
     final profile = _profile;
     return GestureDetector(
@@ -455,6 +535,7 @@ class InteractiveMascotState extends State<InteractiveMascot>
           _tiltController,
           _heartController,
           _successController,
+          _reactController,
         ]),
         builder: (context, child) {
           final breathScale = _isBreathingExercise
@@ -462,18 +543,26 @@ class InteractiveMascotState extends State<InteractiveMascot>
               : _idleScale.value * _successScale.value;
           final bob = _isBreathingExercise ? 0.0 : _idleBob.value;
           final tilt = _tiltAnimation?.value ?? 0.0;
+          final reaction = _reaction;
+          final t = _reactController.value;
+          final motion = reaction == null
+              ? _ReactionMotion.none
+              : reaction.motionAt(t);
 
           return Stack(
             clipBehavior: Clip.none,
             alignment: Alignment.topCenter,
             children: [
               Transform.translate(
-                offset: Offset(0, bob + profile.baseOffsetY),
+                offset: Offset(
+                  motion.dx,
+                  bob + profile.baseOffsetY + motion.dy,
+                ),
                 child: Transform.rotate(
-                  angle: tilt + _wiggleAnimation.value,
+                  angle: tilt + _wiggleAnimation.value + motion.angle,
                   alignment: Alignment.bottomCenter,
                   child: Transform.scale(
-                    scale: breathScale * _squishAnimation.value,
+                    scale: breathScale * _squishAnimation.value * motion.scale,
                     alignment: Alignment.bottomCenter,
                     child: Opacity(
                       opacity: _successOpacity.value,
@@ -490,6 +579,9 @@ class InteractiveMascotState extends State<InteractiveMascot>
                     child: const Text('💜', style: TextStyle(fontSize: 18)),
                   ),
                 ),
+              if (reaction != null)
+                for (var i = 0; i < reaction.emotes.length; i++)
+                  ..._emote(reaction.emotes[i], i, reaction.emotes.length, t),
             ],
           );
         },
@@ -620,6 +712,118 @@ class _MascotMotionProfile {
           baseOffsetY: 18,
           squashScale: 1.0,
           stretchScale: 1.0,
+        );
+    }
+  }
+}
+
+/// Offsets applied on top of the idle/tap transforms while reacting.
+class _ReactionMotion {
+  const _ReactionMotion({
+    this.dx = 0,
+    this.dy = 0,
+    this.angle = 0,
+    this.scale = 1,
+  });
+
+  static const none = _ReactionMotion();
+
+  final double dx;
+  final double dy;
+  final double angle;
+  final double scale;
+}
+
+/// How the mascot responds to each dashboard mood. Kept as a table so the
+/// tone per mood is easy to review: upbeat for Happy, a friendly nod for
+/// Okay, and calm, supportive motion (never mirroring) for Sad, Angry and
+/// Anxious.
+class _MoodReaction {
+  const _MoodReaction({
+    required this.duration,
+    required this.poses,
+    required this.emotes,
+    required this.motionAt,
+    this.bounce = false,
+  });
+
+  final Duration duration;
+
+  /// Half-body poses across the reaction: the first plays for the first
+  /// third, the last for the rest.
+  final List<String> poses;
+  final List<String> emotes;
+  final _ReactionMotion Function(double t) motionAt;
+
+  /// Also play the tap squash-and-stretch at the start.
+  final bool bounce;
+
+  String poseAt(double t) =>
+      poses.length == 1 || t > 1 / 3 ? poses.last : poses.first;
+
+  factory _MoodReaction.forLabel(String label) {
+    switch (label) {
+      case 'Happy':
+        // Two happy hops.
+        return _MoodReaction(
+          duration: const Duration(milliseconds: 1400),
+          poses: const [
+            'assets/mascot/peek_surprised.png',
+            'assets/mascot/peek_happy.png',
+          ],
+          emotes: const ['💛', '✨', '🌟'],
+          bounce: true,
+          motionAt: (t) {
+            final hop = t < 0.6 ? sin(t / 0.6 * 2 * pi).abs() : 0.0;
+            return _ReactionMotion(dy: -16 * hop);
+          },
+        );
+      case 'Sad':
+        // A slow, gentle lean in toward the user — no bounce.
+        return _MoodReaction(
+          duration: const Duration(milliseconds: 2200),
+          poses: const ['assets/mascot/peek_sleepy.png'],
+          emotes: const ['🫂', '💜'],
+          motionAt: (t) {
+            final lean = sin(t * pi);
+            return _ReactionMotion(angle: -0.12 * lean, dx: -6 * lean);
+          },
+        );
+      case 'Angry':
+        // A small shake that settles, then a calm "let's think" face.
+        return _MoodReaction(
+          duration: const Duration(milliseconds: 1500),
+          poses: const [
+            'assets/mascot/peek_surprised.png',
+            'assets/mascot/peek_thinking.png',
+          ],
+          emotes: const ['🍃', '💨'],
+          motionAt: (t) {
+            final shake = t < 0.45
+                ? sin(t / 0.45 * 6 * pi) * (1 - t / 0.45)
+                : 0.0;
+            return _ReactionMotion(dx: 6 * shake);
+          },
+        );
+      case 'Anxious':
+        // One slow, deep breath to breathe along with.
+        return _MoodReaction(
+          duration: const Duration(milliseconds: 3200),
+          poses: const ['assets/mascot/peek_shy.png'],
+          emotes: const ['🫧', '💜'],
+          motionAt: (t) => _ReactionMotion(scale: 1 + 0.1 * sin(t * pi)),
+        );
+      case 'Okay':
+      default:
+        // A friendly double nod.
+        return _MoodReaction(
+          duration: const Duration(milliseconds: 1200),
+          poses: const ['assets/mascot/peek_peaceful.png'],
+          emotes: const ['🌿', '👍'],
+          motionAt: (t) => _ReactionMotion(
+            angle: 0.08 * sin(t * 4 * pi) * (1 - t),
+            dy: 4 * sin(t * 4 * pi).abs() * (1 - t),
+          ),
         );
     }
   }

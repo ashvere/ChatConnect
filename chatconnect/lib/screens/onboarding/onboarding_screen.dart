@@ -130,9 +130,9 @@ class OnboardingScreen extends StatelessWidget {
                     SizedBox(
                       width: double.infinity,
                       child: ElevatedButton.icon(
-                        onPressed: () => context.go('/login'),
+                        onPressed: () => context.go('/terms'),
                         icon: const Icon(PhosphorIconsBold.arrowRight),
-                        label: const Text('Start Your Wellbeing Journey'),
+                        label: const Text('Create an Account'),
                       ),
                     ),
                     const SizedBox(height: 12),

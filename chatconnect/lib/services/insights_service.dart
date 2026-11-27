@@ -4,16 +4,6 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../models/insights_models.dart';
 
 class InsightsService extends ChangeNotifier {
-  final List<MoodPoint> weeklyMoodTrend = const [
-    MoodPoint(label: 'Mon', value: 5.5),
-    MoodPoint(label: 'Tue', value: 6.0),
-    MoodPoint(label: 'Wed', value: 7.2),
-    MoodPoint(label: 'Thu', value: 6.8),
-    MoodPoint(label: 'Fri', value: 6.2),
-    MoodPoint(label: 'Sat', value: 7.8),
-    MoodPoint(label: 'Sun', value: 8.4),
-  ];
-
   final WeeklySummary weeklySummary = const WeeklySummary(
     averageMood: 7.2,
     moodDelta: 0.8,

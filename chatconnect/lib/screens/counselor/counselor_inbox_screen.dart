@@ -45,13 +45,28 @@ class _CounselorInboxScreenState extends State<CounselorInboxScreen> {
       return rank != 0 ? rank : b.createdAt.compareTo(a.createdAt);
     });
 
+    // Default view: requests still waiting for a decision, plus confirmed
+    // sessions that haven't finished yet, so the counselor still sees the
+    // Meet link after confirming. The toggle adds declined and past ones.
+    final now = DateTime.now();
     final appointments = _showClosed
         ? service.appointments
         : service.appointments
-              .where((a) => a.status == AppointmentStatus.pending)
+              .where(
+                (a) =>
+                    a.status == AppointmentStatus.pending ||
+                    (a.status == AppointmentStatus.confirmed &&
+                        a.preferredDate
+                            .add(const Duration(minutes: 45))
+                            .isAfter(now)),
+              )
               .toList();
-    // Crisis-type requests first, then soonest preferred date.
+    // Pending before confirmed, crisis-type requests first, then soonest
+    // preferred date.
     appointments.sort((a, b) {
+      final ap = a.status == AppointmentStatus.pending ? 0 : 1;
+      final bp = b.status == AppointmentStatus.pending ? 0 : 1;
+      if (ap != bp) return ap - bp;
       final ac = a.type == AppointmentType.crisis ? 0 : 1;
       final bc = b.type == AppointmentType.crisis ? 0 : 1;
       if (ac != bc) return ac - bc;
@@ -142,7 +157,7 @@ class _CounselorInboxScreenState extends State<CounselorInboxScreen> {
                 title: Text(
                   _showAlerts
                       ? 'Show resolved alerts'
-                      : 'Show handled requests',
+                      : 'Show declined and past sessions',
                   style: textTheme.bodyMedium,
                 ),
                 value: _showClosed,
@@ -160,7 +175,11 @@ class _CounselorInboxScreenState extends State<CounselorInboxScreen> {
                   ),
               ] else ...[
                 if (appointments.isEmpty)
-                  const _EmptyCard(text: 'No pending appointment requests.'),
+                  _EmptyCard(
+                    text: _showClosed
+                        ? 'No appointment requests yet.'
+                        : 'No pending requests or upcoming sessions.',
+                  ),
                 for (final a in appointments)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 14),

@@ -16,6 +16,9 @@ class MockAuthService extends AuthService {
   final DemoStore? _store;
   final UserRole appRole;
   UserProfile? _pendingIdUser;
+
+  /// Terms version the demo student agreed to, kept across demo logins.
+  String? _termsVersion;
   int _wrongIds = 0;
   DateTime? _idLockedUntil;
 
@@ -52,27 +55,52 @@ class MockAuthService extends AuthService {
         email: identifier.contains('@')
             ? identifier.trim()
             : '${identifier.trim()}@wvsu.edu.ph',
+        termsVersion: _termsVersion,
       ),
     );
   }
 
   @override
-  Future<void> signUp({
+  Future<bool> signUp({
     required String fullName,
     required String studentId,
     required String email,
     required String password,
+    Gender? gender,
+    DateTime? birthday,
+    String? acceptedTermsVersion,
   }) async {
     await Future.delayed(const Duration(milliseconds: 500));
+    _termsVersion = acceptedTermsVersion ?? _termsVersion;
     _setStudent(
       UserProfile(
         id: 'mock-user-1',
-        fullName: fullName,
-        studentId: studentId,
-        course: 'BS Information Technology',
-        email: email,
+        fullName: fullName.trim(),
+        studentId: studentId.trim().toUpperCase(),
+        course: '',
+        email: email.trim().toLowerCase(),
+        gender: gender,
+        birthday: birthday,
+        termsVersion: _termsVersion,
       ),
     );
+    return true;
+  }
+
+  @override
+  Future<void> acceptTerms(String version) async {
+    final user = _currentUser;
+    if (user == null) throw Exception('Please log in again.');
+    await Future.delayed(const Duration(milliseconds: 300));
+    _termsVersion = version;
+    _currentUser = user.copyWith(termsVersion: version);
+    notifyListeners();
+  }
+
+  @override
+  Future<void> resendConfirmation(String email) async {
+    // Demo mode never asks for email confirmation; nothing to send.
+    await Future.delayed(const Duration(milliseconds: 300));
   }
 
   void _setStudent(UserProfile profile) {
@@ -121,6 +149,26 @@ class MockAuthService extends AuthService {
   void toggleKaiCompanion(bool active) {
     if (_currentUser == null) return;
     _currentUser = _currentUser!.copyWith(kaiCompanionActive: active);
+    notifyListeners();
+  }
+
+  @override
+  Future<void> updateProfile({
+    required String fullName,
+    String? course,
+    Gender? gender,
+    DateTime? birthday,
+  }) async {
+    final user = _currentUser;
+    if (user == null) throw Exception('Please log in again.');
+    _currentUser = user.copyWith(
+      fullName: fullName.trim(),
+      course: course?.trim() ?? '',
+      gender: gender,
+      clearGender: gender == null,
+      birthday: birthday,
+      clearBirthday: birthday == null,
+    );
     notifyListeners();
   }
 }

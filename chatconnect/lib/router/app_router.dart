@@ -2,11 +2,13 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:home_widget/home_widget.dart';
 import 'package:provider/provider.dart';
 
 import '../screens/appointment/appointment_screen.dart';
+import '../screens/dashboard/widgets/check_in_sheet.dart';
 import '../screens/chat/chat_screen.dart';
 import '../screens/dashboard/dashboard_screen.dart';
 import '../screens/insights/insights_screen.dart';
@@ -19,24 +21,50 @@ import '../screens/login/login_screen.dart';
 import '../screens/onboarding/onboarding_screen.dart';
 import '../screens/profile/profile_screen.dart';
 import '../screens/shell/app_shell.dart';
+import '../screens/signup/signup_screen.dart';
 import '../screens/sos/sos_screen.dart';
+import '../screens/terms/terms_screen.dart';
+import '../constants/terms_of_care.dart';
 import '../services/auth_service.dart';
 import '../services/home_widget_service.dart';
+import '../services/mood_service.dart';
+import '../services/reminder_service.dart';
+import '../services/terms_consent.dart';
 import '../theme/app_theme.dart';
+import '../widgets/breathing_exercise.dart';
 
 /// Id of the student's counselor chat in the Messages list.
 const counselorSessionId = 'session-counselor-1';
 
-GoRouter buildAppRouter(AuthService authService) {
+GoRouter buildAppRouter(AuthService authService, TermsConsent termsConsent) {
   return GoRouter(
     initialLocation: '/onboarding',
-    refreshListenable: authService,
+    refreshListenable: Listenable.merge([authService, termsConsent]),
     redirect: (context, state) {
       final user = authService.currentUser;
       final location = state.matchedLocation;
-      final isAuthRoute = location == '/onboarding' || location == '/login';
+      final isAuthRoute =
+          location == '/onboarding' ||
+          location == '/login' ||
+          location == '/signup' ||
+          location == '/terms';
 
-      if (user == null) return isAuthRoute ? null : '/onboarding';
+      // Reading the terms (from login or Profile) is always allowed.
+      if (location == '/terms' && state.uri.queryParameters['review'] == '1') {
+        return null;
+      }
+      if (user == null) {
+        // Create Account only opens after agreeing to the Terms of Care.
+        if (location == '/signup' && !termsConsent.hasAcceptedCurrent) {
+          return '/terms';
+        }
+        return isAuthRoute ? null : '/onboarding';
+      }
+      // Students who haven't agreed to the current terms (older accounts,
+      // or the terms changed) must agree before using the app.
+      if (!user.isCounselor && user.termsVersion != TermsOfCare.version) {
+        return location == '/terms' ? null : '/terms';
+      }
       if (isAuthRoute) return '/dashboard';
       return null;
     },
@@ -46,6 +74,15 @@ GoRouter buildAppRouter(AuthService authService) {
         builder: (context, state) => const OnboardingScreen(),
       ),
       GoRoute(path: '/login', builder: (context, state) => const LoginScreen()),
+      GoRoute(
+        path: '/signup',
+        builder: (context, state) => const SignupScreen(),
+      ),
+      GoRoute(
+        path: '/terms',
+        builder: (context, state) =>
+            TermsScreen(reviewOnly: state.uri.queryParameters['review'] == '1'),
+      ),
       ShellRoute(
         builder: (context, state, child) => AppShell(child: child),
         routes: [
@@ -117,35 +154,131 @@ class AppRouterProvider extends StatefulWidget {
 
 class _AppRouterProviderState extends State<AppRouterProvider> {
   late final GoRouter _router;
+  late final AuthService _auth = context.read<AuthService>();
+  late final MoodService _mood = context.read<MoodService>();
   StreamSubscription<Uri?>? _widgetClickSubscription;
+  StreamSubscription<String>? _reminderTapSubscription;
+  String? _remindersForUserId;
 
   @override
   void initState() {
     super.initState();
-    _router = buildAppRouter(context.read<AuthService>());
+    _router = buildAppRouter(_auth, context.read<TermsConsent>());
     HomeWidgetService.pushQuoteOfTheDay();
+    _auth.addListener(_syncWidgetProfile);
+    _mood.addListener(_syncWidgetProfile);
+    _syncWidgetProfile();
     _handleHomeWidgetLaunch();
   }
 
-  /// Routes the app to `/sos` when launched from the widget's SOS button —
-  /// both the cold-start case (app wasn't running) and the warm case (app
-  /// was already running in the background).
-  Future<void> _handleHomeWidgetLaunch() async {
-    if (kIsWeb) return;
-    final initialUri = await HomeWidget.initiallyLaunchedFromHomeWidget();
-    _routeIfSosLaunch(initialUri);
-    _widgetClickSubscription = HomeWidget.widgetClicked.listen(
-      _routeIfSosLaunch,
+  /// Keeps the widget's greeting name and streak in step with sign-in state.
+  void _syncWidgetProfile() {
+    final user = _auth.currentUser;
+    final name = user?.fullName.trim() ?? '';
+    HomeWidgetService.syncProfile(
+      firstName: user == null || name.isEmpty ? null : name.split(' ').first,
+      streakDays: _mood.streakDays,
+    );
+    _syncReminders();
+  }
+
+  bool get _checkedInToday {
+    final now = DateTime.now();
+    return _mood.entries.any(
+      (e) =>
+          e.createdAt.year == now.year &&
+          e.createdAt.month == now.month &&
+          e.createdAt.day == now.day,
     );
   }
 
-  void _routeIfSosLaunch(Uri? uri) {
-    if (HomeWidgetService.isSosLaunch(uri)) _router.go('/sos');
+  /// Kai's daily reminders follow sign-in state, and today's is dropped
+  /// once the student has checked in.
+  void _syncReminders() {
+    final user = _auth.currentUser;
+    final userId = (user == null || user.isCounselor) ? null : user.id;
+    if (userId == null) {
+      if (_remindersForUserId != null) ReminderService.onSignedOut();
+      _remindersForUserId = null;
+      return;
+    }
+    if (userId != _remindersForUserId) {
+      _remindersForUserId = userId;
+      ReminderService.onSignedIn(checkedInToday: _checkedInToday);
+    } else {
+      ReminderService.reschedule(checkedInToday: _checkedInToday);
+    }
+  }
+
+  /// Handles taps on the home screen widget — both the cold-start case (app
+  /// wasn't running) and the warm case (app was already in the background).
+  Future<void> _handleHomeWidgetLaunch() async {
+    if (kIsWeb) return;
+    final initialUri = await HomeWidget.initiallyLaunchedFromHomeWidget();
+    _onWidgetLink(initialUri);
+    _widgetClickSubscription = HomeWidget.widgetClicked.listen(_onWidgetLink);
+
+    // Daily reminders from Kai use the same chatconnect:// links.
+    final reminderLink = ReminderService.takeLaunchLink();
+    if (reminderLink != null) _onWidgetLink(Uri.tryParse(reminderLink));
+    _reminderTapSubscription = ReminderService.taps.listen(
+      (link) => _onWidgetLink(Uri.tryParse(link)),
+    );
+  }
+
+  void _onWidgetLink(Uri? uri) {
+    final link = HomeWidgetService.parseLink(uri);
+    if (link == null) return;
+    switch (link.kind) {
+      case WidgetLinkKind.sos:
+        _router.go('/sos');
+      case WidgetLinkKind.kai:
+        _router.go('/chat/session-kai-main');
+      case WidgetLinkKind.home:
+        _router.go('/dashboard');
+      case WidgetLinkKind.checkin:
+        _router.go('/dashboard');
+        _afterNavigation(DashboardScreen.openCheckIn);
+      case WidgetLinkKind.breathe:
+        _router.go('/dashboard');
+        _afterNavigation((context) => BreathingExercise.show(context));
+      case WidgetLinkKind.mood:
+        _router.go('/dashboard');
+        _afterNavigation((context) => _logMoodFromWidget(context, link));
+    }
+  }
+
+  /// Runs [action] once the router's navigator has built (the app may be
+  /// starting cold). Skipped if no one is signed in — the router has
+  /// redirected to login instead.
+  void _afterNavigation(void Function(BuildContext context) action) {
+    Future.delayed(const Duration(milliseconds: 400), () {
+      final context = _router.routerDelegate.navigatorKey.currentContext;
+      if (context == null || !context.mounted) return;
+      if (_auth.currentUser == null) return;
+      action(context);
+    });
+  }
+
+  void _logMoodFromWidget(BuildContext context, WidgetLink link) {
+    final option = moodOptions.firstWhere((m) => m.label == link.moodLabel);
+    HapticFeedback.lightImpact();
+    _mood.logMood(option.emoji, option.label);
+    HomeWidgetService.pushLatestMood(option.label);
+    DashboardScreen.reactToMood(option.label);
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(
+        content: Text('${option.emoji}  Check-in saved. Thanks for sharing.'),
+      ),
+    );
   }
 
   @override
   void dispose() {
+    _auth.removeListener(_syncWidgetProfile);
+    _mood.removeListener(_syncWidgetProfile);
     _widgetClickSubscription?.cancel();
+    _reminderTapSubscription?.cancel();
     super.dispose();
   }
 

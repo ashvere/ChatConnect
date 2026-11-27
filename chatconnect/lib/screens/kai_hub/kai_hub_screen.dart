@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../../models/chat_session.dart';
 import '../../services/chat_repository.dart';
 import '../../theme/app_colors.dart';
+import '../../widgets/breathing_exercise.dart';
 import '../../widgets/clay.dart';
 import '../../widgets/glass_card.dart';
 import '../../widgets/glass_chip.dart';
@@ -15,10 +16,30 @@ class KaiHubScreen extends StatelessWidget {
   const KaiHubScreen({super.key});
 
   static const _features = [
-    ('Calm Me', PhosphorIconsFill.drop),
-    ('Journal', PhosphorIconsFill.notePencil),
-    ('Goals', PhosphorIconsFill.cursorClick),
-    ('Insights', PhosphorIconsFill.chartLineUp),
+    (
+      'Calm Me',
+      PhosphorIconsFill.drop,
+      AppColors.claySky,
+      AppColors.claySkyInk,
+    ),
+    (
+      'Journal',
+      PhosphorIconsFill.notePencil,
+      AppColors.clayButter,
+      AppColors.clayButterInk,
+    ),
+    (
+      'Goals',
+      PhosphorIconsFill.cursorClick,
+      AppColors.clayMint,
+      AppColors.clayMintInk,
+    ),
+    (
+      'Insights',
+      PhosphorIconsFill.chartLineUp,
+      AppColors.clayPeach,
+      AppColors.clayPeachInk,
+    ),
   ];
 
   static const _topics = [
@@ -54,7 +75,7 @@ class KaiHubScreen extends StatelessWidget {
                       children: [
                         const CircleAvatar(
                           radius: 40,
-                          backgroundColor: AppColors.surfaceTint,
+                          backgroundColor: AppColors.clayLavender,
                           backgroundImage: AssetImage('assets/pfp.png'),
                         ),
                         Positioned(
@@ -101,7 +122,20 @@ class KaiHubScreen extends StatelessWidget {
                       childAspectRatio: 1.4,
                       children: [
                         for (final f in _features)
-                          _FeatureTile(label: f.$1, icon: f.$2),
+                          GestureDetector(
+                            onTap: () => switch (f.$1) {
+                              'Calm Me' => BreathingExercise.show(context),
+                              'Journal' => context.push('/journal'),
+                              'Insights' => context.go('/insights'),
+                              _ => null,
+                            },
+                            child: _FeatureTile(
+                              label: f.$1,
+                              icon: f.$2,
+                              color: f.$3,
+                              iconColor: f.$4,
+                            ),
+                          ),
                       ],
                     ),
                   ],
@@ -112,18 +146,22 @@ class KaiHubScreen extends StatelessWidget {
                 'GETTING STARTED',
                 style: textTheme.labelMedium?.copyWith(
                   letterSpacing: 2,
-                  color: AppColors.secondary.withValues(alpha: 0.6),
+                  color: AppColors.inkSoft,
                 ),
               ),
               const SizedBox(height: 12),
               _HubListTile(
                 icon: PhosphorIconsFill.chatCircle,
+                color: AppColors.clayLavender,
+                iconColor: AppColors.clayLavenderInk,
                 label: 'Start a new conversation',
                 onTap: () => context.go('/chat/session-kai-main'),
               ),
               const SizedBox(height: 12),
               _HubListTile(
                 icon: PhosphorIconsFill.clockCounterClockwise,
+                color: AppColors.claySky,
+                iconColor: AppColors.claySkyInk,
                 label: 'Continue previous session',
                 onTap: () => context.go('/chat/session-kai-main'),
               ),
@@ -139,7 +177,7 @@ class KaiHubScreen extends StatelessWidget {
                 'COMMON TOPICS',
                 style: textTheme.labelMedium?.copyWith(
                   letterSpacing: 2,
-                  color: AppColors.secondary.withValues(alpha: 0.6),
+                  color: AppColors.inkSoft,
                 ),
               ),
               const SizedBox(height: 12),
@@ -157,7 +195,7 @@ class KaiHubScreen extends StatelessWidget {
                 'RESUME ACTIVITY',
                 style: textTheme.labelMedium?.copyWith(
                   letterSpacing: 2,
-                  color: AppColors.secondary.withValues(alpha: 0.6),
+                  color: AppColors.inkSoft,
                 ),
               ),
               const SizedBox(height: 12),
@@ -197,7 +235,7 @@ class KaiHubScreen extends StatelessWidget {
                 'RECENT SESSIONS',
                 style: textTheme.labelMedium?.copyWith(
                   letterSpacing: 2,
-                  color: AppColors.secondary.withValues(alpha: 0.6),
+                  color: AppColors.inkSoft,
                 ),
               ),
               const SizedBox(height: 12),
@@ -240,7 +278,7 @@ class KaiHubScreen extends StatelessWidget {
                                         ? null
                                         : const Icon(
                                             PhosphorIconsFill.user,
-                                            color: AppColors.primary,
+                                            color: AppColors.verified,
                                           ),
                                   ),
                                   const SizedBox(width: 12),
@@ -282,7 +320,7 @@ class KaiHubScreen extends StatelessWidget {
                       children: [
                         const Icon(
                           PhosphorIconsFill.sealCheck,
-                          color: AppColors.primary,
+                          color: AppColors.clayMintInk,
                         ),
                         const SizedBox(width: 8),
                         Text(
@@ -300,7 +338,7 @@ class KaiHubScreen extends StatelessWidget {
                           children: [
                             const Icon(
                               PhosphorIconsFill.checkCircle,
-                              color: AppColors.primary,
+                              color: AppColors.clayMintInk,
                               size: 18,
                             ),
                             const SizedBox(width: 12),
@@ -322,25 +360,42 @@ class KaiHubScreen extends StatelessWidget {
 }
 
 class _FeatureTile extends StatelessWidget {
-  const _FeatureTile({required this.label, required this.icon});
+  const _FeatureTile({
+    required this.label,
+    required this.icon,
+    required this.color,
+    required this.iconColor,
+  });
 
   final String label;
   final IconData icon;
+  final Color color;
+  final Color iconColor;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.claySurface,
-        borderRadius: BorderRadius.circular(22),
-        boxShadow: clayShadows(0.6),
-      ),
+    return Clay(
+      color: color,
+      borderRadius: 24,
+      depth: 0.7,
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(icon, color: AppColors.primary, size: 26),
-          const SizedBox(height: 8),
-          Text(label, style: const TextStyle(fontSize: 12)),
+          ClayIconBadge(
+            icon: icon,
+            color: AppColors.claySurface,
+            iconColor: iconColor,
+            size: 46,
+          ),
+          const SizedBox(height: 10),
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: AppColors.ink,
+            ),
+          ),
         ],
       ),
     );
@@ -353,9 +408,13 @@ class _HubListTile extends StatelessWidget {
     required this.label,
     required this.onTap,
     this.highlight = false,
+    this.color = AppColors.clayLavender,
+    this.iconColor = AppColors.clayLavenderInk,
   });
 
   final IconData icon;
+  final Color color;
+  final Color iconColor;
   final String label;
   final VoidCallback onTap;
   final bool highlight;
@@ -401,15 +460,28 @@ class _HubListTile extends StatelessWidget {
         borderRadius: BorderRadius.circular(24),
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(12),
           child: Row(
             children: [
-              Icon(icon, color: AppColors.primary),
-              const SizedBox(width: 12),
-              Expanded(child: Text(label)),
+              ClayIconBadge(
+                icon: icon,
+                color: color,
+                iconColor: iconColor,
+                size: 40,
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Text(
+                  label,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.ink,
+                  ),
+                ),
+              ),
               const Icon(
                 PhosphorIconsBold.caretRight,
-                color: AppColors.primary,
+                color: AppColors.inkSoft,
               ),
             ],
           ),

@@ -21,7 +21,7 @@ class GlassChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fg = foregroundColor ?? AppColors.primary;
+    final fg = foregroundColor ?? AppColors.ink;
     return Clay(
       borderRadius: 999,
       depth: 0.55,

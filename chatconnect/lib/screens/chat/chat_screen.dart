@@ -11,7 +11,7 @@ import '../../services/chat_repository.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/clay.dart';
 import '../../widgets/gradient_background.dart';
-import '../dashboard/dashboard_screen.dart';
+import '../../widgets/breathing_exercise.dart';
 import 'widgets/chat_bubble.dart';
 import 'widgets/crisis_alert_card.dart';
 import 'widgets/sos_overlay.dart';
@@ -137,12 +137,9 @@ class _ChatScreenState extends State<ChatScreen> {
   void _handleAction(String action) {
     switch (action) {
       case 'START_BREATHING':
-        context.go('/dashboard');
-        // Give the dashboard a frame to build before driving its mascot key.
-        Future.delayed(
-          const Duration(milliseconds: 300),
-          DashboardScreen.triggerBreathingExercise,
-        );
+        // Opens the guided pop-up right here in the chat, so the student
+        // can come back to Kai afterwards.
+        BreathingExercise.show(context);
       case 'OPEN_JOURNAL':
         context.go('/journal');
       case 'BOOK_APPOINTMENT':

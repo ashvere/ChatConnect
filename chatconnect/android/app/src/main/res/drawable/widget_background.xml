@@ -1,9 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <gradient
-        android:startColor="#FFFFFF"
-        android:endColor="#E0D3F7"
-        android:angle="135" />
-    <stroke android:width="1dp" android:color="#E6E0F2" />
-    <corners android:radius="22dp" />
-</shape>
+<!-- Clay card: a darker layer peeking out under the bottom edge fakes the
+     soft drop shadow (RemoteViews can't draw real shadows). -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:top="4dp">
+        <shape android:shape="rectangle">
+            <solid android:color="#33A08C7E" />
+            <corners android:radius="28dp" />
+        </shape>
+    </item>
+    <item android:bottom="4dp">
+        <shape android:shape="rectangle">
+            <gradient
+                android:startColor="#FFFFFCF8"
+                android:endColor="#FFF4EFE8"
+                android:angle="315" />
+            <stroke android:width="1.5dp" android:color="#FFFFFFFF" />
+            <corners android:radius="28dp" />
+        </shape>
+    </item>
+</layer-list>

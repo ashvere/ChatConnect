@@ -35,7 +35,7 @@ class MessagesScreen extends StatelessWidget {
                 badge: 'AI',
                 badgeIcon: PhosphorIconsFill.robot,
                 avatar: const CircleAvatar(
-                  backgroundColor: AppColors.surfaceTint,
+                  backgroundColor: AppColors.clayLavender,
                   backgroundImage: AssetImage('assets/pfp.png'),
                 ),
                 onTap: () => context.go('/chat/session-kai-main'),
@@ -51,10 +51,10 @@ class MessagesScreen extends StatelessWidget {
                 badgeColor: AppColors.verified,
                 badgeContainerColor: AppColors.verifiedContainer,
                 avatar: const CircleAvatar(
-                  backgroundColor: AppColors.primaryContainer,
+                  backgroundColor: AppColors.verifiedContainer,
                   child: Icon(
                     PhosphorIconsFill.user,
-                    color: AppColors.onPrimaryContainer,
+                    color: AppColors.verified,
                   ),
                 ),
                 onTap: () => context.go('/chat/session-counselor-1'),
@@ -64,7 +64,7 @@ class MessagesScreen extends StatelessWidget {
                 'RECENT CONVERSATIONS',
                 style: textTheme.labelMedium?.copyWith(
                   letterSpacing: 2,
-                  color: AppColors.secondary.withValues(alpha: 0.6),
+                  color: AppColors.inkSoft,
                 ),
               ),
               const SizedBox(height: 12),
@@ -108,7 +108,7 @@ class MessagesScreen extends StatelessWidget {
                                         ? null
                                         : const Icon(
                                             PhosphorIconsFill.user,
-                                            color: AppColors.primary,
+                                            color: AppColors.verified,
                                           ),
                                   ),
                                   const SizedBox(width: 12),
@@ -134,7 +134,7 @@ class MessagesScreen extends StatelessWidget {
                                   ),
                                   const Icon(
                                     PhosphorIconsBold.caretRight,
-                                    color: AppColors.primary,
+                                    color: AppColors.inkSoft,
                                   ),
                                 ],
                               ),
@@ -161,8 +161,8 @@ class _ChatOptionCard extends StatelessWidget {
     required this.badgeIcon,
     required this.avatar,
     required this.onTap,
-    this.badgeColor = AppColors.primary,
-    this.badgeContainerColor = AppColors.surfaceTint,
+    this.badgeColor = AppColors.clayLavenderInk,
+    this.badgeContainerColor = AppColors.clayLavender,
   });
 
   final String title;

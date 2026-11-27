@@ -1,10 +1,25 @@
 import 'package:flutter/material.dart';
 
+/// One point on the mood trend: a day (or month) of check-ins.
 class MoodPoint {
-  const MoodPoint({required this.label, required this.value});
+  const MoodPoint({
+    required this.label,
+    required this.value,
+    this.mood,
+    this.detail,
+  });
 
+  /// Short axis label, e.g. "Mon" or "Nov".
   final String label;
-  final double value;
+
+  /// Average 0–10 score, or null if there were no check-ins.
+  final double? value;
+
+  /// Most frequent mood in this bucket (Happy/Okay/Sad/Angry/Anxious).
+  final String? mood;
+
+  /// Longer label for the tooltip, e.g. "Mon, Nov 23".
+  final String? detail;
 }
 
 class WordCloudWord {

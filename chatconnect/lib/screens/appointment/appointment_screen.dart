@@ -1,14 +1,38 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../constants/crisis_contacts.dart';
 import '../../models/appointment.dart';
 import '../../services/appointment_service.dart';
 import '../../theme/app_colors.dart';
+import '../../widgets/clay.dart';
 import '../../widgets/glass_card.dart';
 import '../../widgets/gradient_background.dart';
+import 'widgets/join_call_sheet.dart';
+import 'widgets/next_session_card.dart';
+
+/// Colour and icon per appointment type, used by the chips and the tiles.
+extension _TypeStyle on AppointmentType {
+  Color get color => switch (this) {
+    AppointmentType.academic => AppColors.claySky,
+    AppointmentType.personal => AppColors.clayLavender,
+    AppointmentType.crisis => AppColors.clayRose,
+  };
+  Color get ink => switch (this) {
+    AppointmentType.academic => AppColors.claySkyInk,
+    AppointmentType.personal => AppColors.clayLavenderInk,
+    AppointmentType.crisis => AppColors.clayRoseInk,
+  };
+  IconData get icon => switch (this) {
+    AppointmentType.academic => PhosphorIconsFill.bookOpen,
+    AppointmentType.personal => PhosphorIconsFill.heart,
+    AppointmentType.crisis => PhosphorIconsFill.warning,
+  };
+}
 
 class AppointmentScreen extends StatefulWidget {
   const AppointmentScreen({super.key});
@@ -35,7 +59,8 @@ class _AppointmentScreenState extends State<AppointmentScreen> {
   Future<void> _pickDate() async {
     final picked = await showDatePicker(
       context: context,
-      initialDate: DateTime.now().add(const Duration(days: 1)),
+      initialDate:
+          _preferredDate ?? DateTime.now().add(const Duration(days: 1)),
       firstDate: DateTime.now(),
       lastDate: DateTime.now().add(const Duration(days: 90)),
     );
@@ -50,31 +75,20 @@ class _AppointmentScreenState extends State<AppointmentScreen> {
     if (picked != null) setState(() => _preferredTime = picked);
   }
 
+  void _toast(String message) => ScaffoldMessenger.of(
+    context,
+  ).showSnackBar(SnackBar(content: Text(message)));
+
   Future<void> _submit() async {
     if (_subjectController.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please give this appointment a subject.'),
-        ),
-      );
-      return;
+      return _toast('Please give this appointment a subject.');
     }
     if (_preferredDate == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please choose a preferred date first.')),
-      );
-      return;
+      return _toast('Please choose a preferred date first.');
     }
     if (_preferredTime == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please choose a preferred time first.')),
-      );
-      return;
+      return _toast('Please choose a preferred time first.');
     }
-    final subject = _subjectController.text.trim();
-    final description = _descriptionController.text.trim().isEmpty
-        ? null
-        : _descriptionController.text.trim();
     final preferredDateTime = DateTime(
       _preferredDate!.year,
       _preferredDate!.month,
@@ -82,29 +96,30 @@ class _AppointmentScreenState extends State<AppointmentScreen> {
       _preferredTime!.hour,
       _preferredTime!.minute,
     );
+    if (preferredDateTime.isBefore(DateTime.now())) {
+      return _toast('Please choose a time later than now.');
+    }
+    final description = _descriptionController.text.trim();
 
     setState(() => _isBooking = true);
     try {
       await context.read<AppointmentService>().requestAppointment(
         type: _type,
-        subject: subject,
+        subject: _subjectController.text.trim(),
         preferredDate: preferredDateTime,
-        description: description,
+        description: description.isEmpty ? null : description,
       );
-    } catch (_) {
+    } catch (e) {
+      debugPrint('Appointment request failed: $e');
       if (!mounted) return;
       setState(() => _isBooking = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            "Couldn't send your request to the Guidance Office. Check your "
-            'connection and try again.',
-          ),
-        ),
+      return _toast(
+        "Couldn't send your request to the Guidance Office. Check your "
+        'connection and try again.',
       );
-      return;
     }
     if (!mounted) return;
+    HapticFeedback.lightImpact();
     setState(() {
       _isBooking = false;
       _preferredDate = null;
@@ -113,163 +128,86 @@ class _AppointmentScreenState extends State<AppointmentScreen> {
       _descriptionController.clear();
       _type = AppointmentType.academic;
     });
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          "Request sent. You'll get a Google Meet link once a counselor "
-          'confirms it.',
-        ),
-      ),
+    _toast(
+      "Request sent. You'll see your video call link here once a counselor "
+      'confirms it.',
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
+    final appointments = context.watch<AppointmentService>().appointments;
+    final now = DateTime.now();
+
+    // Next confirmed video session that hasn't ended yet.
+    final next =
+        appointments.where((a) => a.isVideoReady && !a.isOver(now)).toList()
+          ..sort((a, b) => a.start.compareTo(b.start));
+    final nextSession = next.isEmpty ? null : next.first;
+
+    final upcoming =
+        appointments
+            .where(
+              (a) =>
+                  a != nextSession &&
+                  a.status != AppointmentStatus.declined &&
+                  !a.isOver(now),
+            )
+            .toList()
+          ..sort((a, b) => a.start.compareTo(b.start));
+    final past =
+        appointments
+            .where(
+              (a) => a.status == AppointmentStatus.declined || a.isOver(now),
+            )
+            .toList()
+          ..sort((a, b) => b.start.compareTo(a.start));
+
     return Scaffold(
       body: GradientBackground(
         child: SafeArea(
           child: Column(
             children: [
-              _AppointmentHeader(
-                onBack: () => Navigator.of(context).maybePop(),
-              ),
+              _Header(onBack: () => Navigator.of(context).maybePop()),
               Expanded(
                 child: ListView(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
                   children: [
-                    GlassCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Book a session with the Guidance Office',
-                            style: textTheme.headlineSmall,
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'This connects you with a real WVSU Guidance '
-                            'Counselor — Kai cannot hold this appointment '
-                            'for you.',
-                            style: textTheme.labelMedium?.copyWith(
-                              color: AppColors.onSurfaceVariant,
-                            ),
-                          ),
-                          const SizedBox(height: 20),
-                          Text(
-                            'Appointment type',
-                            style: textTheme.labelMedium,
-                          ),
-                          const SizedBox(height: 8),
-                          _TypeDropdown(
-                            value: _type,
-                            onChanged: (v) => setState(() => _type = v),
-                          ),
-                          if (_type == AppointmentType.crisis) ...[
-                            const SizedBox(height: 10),
-                            _CrisisNotice(),
-                          ],
-                          const SizedBox(height: 16),
-                          Text('Subject', style: textTheme.labelMedium),
-                          const SizedBox(height: 8),
-                          TextField(
-                            controller: _subjectController,
-                            decoration: const InputDecoration(
-                              hintText: 'e.g. Trouble coping with coursework',
-                            ),
-                          ),
-                          const SizedBox(height: 16),
-                          Text('Preferred date', style: textTheme.labelMedium),
-                          const SizedBox(height: 8),
-                          SizedBox(
-                            width: double.infinity,
-                            child: _PickerButton(
-                              icon: PhosphorIconsFill.calendarBlank,
-                              label: _preferredDate == null
-                                  ? 'Choose a date'
-                                  : DateFormat.yMMMd().format(_preferredDate!),
-                              onTap: _pickDate,
-                            ),
-                          ),
-                          const SizedBox(height: 16),
-                          Text('Preferred time', style: textTheme.labelMedium),
-                          const SizedBox(height: 8),
-                          SizedBox(
-                            width: double.infinity,
-                            child: _PickerButton(
-                              icon: PhosphorIconsFill.clock,
-                              label: _preferredTime == null
-                                  ? 'Choose a time'
-                                  : _preferredTime!.format(context),
-                              onTap: _pickTime,
-                            ),
-                          ),
-                          const SizedBox(height: 16),
-                          Text(
-                            'Description (optional)',
-                            style: textTheme.labelMedium,
-                          ),
-                          const SizedBox(height: 8),
-                          TextField(
-                            controller: _descriptionController,
-                            maxLines: 3,
-                            decoration: const InputDecoration(
-                              hintText:
-                                  'Anything you want the counselor to know ahead of time',
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Booking signs you into your own Google account to '
-                            'create the event and generate a Meet link.',
-                            style: textTheme.labelMedium?.copyWith(
-                              color: AppColors.outline,
-                            ),
-                          ),
-                          const SizedBox(height: 16),
-                          SizedBox(
-                            width: double.infinity,
-                            child: ElevatedButton(
-                              onPressed: _isBooking ? null : _submit,
-                              child: _isBooking
-                                  ? const SizedBox(
-                                      width: 20,
-                                      height: 20,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2.5,
-                                        color: AppColors.onPrimaryContainer,
-                                      ),
-                                    )
-                                  : const Text('Request appointment'),
-                            ),
-                          ),
-                        ],
+                    if (nextSession != null) ...[
+                      NextSessionCard(appointment: nextSession),
+                      const SizedBox(height: 24),
+                    ],
+                    _buildBookingCard(textTheme),
+                    if (upcoming.isNotEmpty) ...[
+                      const SizedBox(height: 28),
+                      _SectionLabel('UPCOMING'),
+                      const SizedBox(height: 10),
+                      for (final a in upcoming)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: _AppointmentTile(appointment: a),
+                        ),
+                    ],
+                    if (past.isNotEmpty) ...[
+                      const SizedBox(height: 20),
+                      _SectionLabel('PAST'),
+                      const SizedBox(height: 10),
+                      for (final a in past)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: _AppointmentTile(appointment: a, past: true),
+                        ),
+                    ],
+                    if (appointments.isEmpty) ...[
+                      const SizedBox(height: 20),
+                      Center(
+                        child: Text(
+                          'No appointment requests yet.',
+                          style: textTheme.bodyMedium,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 24),
-                    Text('Your requests', style: textTheme.headlineSmall),
-                    const SizedBox(height: 12),
-                    Consumer<AppointmentService>(
-                      builder: (context, service, _) {
-                        if (service.appointments.isEmpty) {
-                          return Text(
-                            'No appointment requests yet.',
-                            style: textTheme.bodyMedium?.copyWith(
-                              color: AppColors.onSurfaceVariant,
-                            ),
-                          );
-                        }
-                        return Column(
-                          children: [
-                            for (final a in service.appointments)
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 12),
-                                child: _AppointmentTile(appointment: a),
-                              ),
-                          ],
-                        );
-                      },
-                    ),
+                    ],
                   ],
                 ),
               ),
@@ -279,105 +217,336 @@ class _AppointmentScreenState extends State<AppointmentScreen> {
       ),
     );
   }
-}
 
-class _AppointmentHeader extends StatelessWidget {
-  const _AppointmentHeader({required this.onBack});
-
-  final VoidCallback onBack;
-
-  @override
-  Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        border: Border(bottom: BorderSide(color: AppColors.borderSubtle)),
-      ),
-      child: Row(
+  Widget _buildBookingCard(TextTheme textTheme) {
+    return GlassCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          IconButton(
-            onPressed: onBack,
-            icon: const Icon(
-              PhosphorIconsBold.arrowLeft,
-              color: AppColors.primary,
+          Text('Book a video session', style: textTheme.headlineSmall),
+          const SizedBox(height: 4),
+          Text(
+            'Talk one-on-one with a real WVSU Guidance Counselor over '
+            'Google Meet.',
+            style: textTheme.bodyMedium,
+          ),
+          const SizedBox(height: 16),
+          const _HowItWorks(),
+          const SizedBox(height: 20),
+          Text('What is it about?', style: textTheme.labelMedium),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              for (final t in AppointmentType.values)
+                Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.only(
+                      right: t == AppointmentType.values.last ? 0 : 8,
+                    ),
+                    child: _TypeChip(
+                      type: t,
+                      selected: _type == t,
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        setState(() => _type = t);
+                      },
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          if (_type == AppointmentType.crisis) ...[
+            const SizedBox(height: 12),
+            const _CrisisNotice(),
+          ],
+          const SizedBox(height: 18),
+          Text('Subject', style: textTheme.labelMedium),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _subjectController,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(
+              hintText: 'e.g. Trouble coping with coursework',
             ),
           ),
-          const Icon(PhosphorIconsFill.calendarBlank, color: AppColors.primary),
-          const SizedBox(width: 8),
-          Text('Book Counselor', style: textTheme.headlineSmall),
+          const SizedBox(height: 16),
+          Text('Preferred date and time', style: textTheme.labelMedium),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: _PickerWell(
+                  icon: PhosphorIconsFill.calendarBlank,
+                  label: _preferredDate == null
+                      ? 'Date'
+                      : DateFormat('EEE, MMM d').format(_preferredDate!),
+                  filled: _preferredDate != null,
+                  onTap: _pickDate,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _PickerWell(
+                  icon: PhosphorIconsFill.clock,
+                  label: _preferredTime == null
+                      ? 'Time'
+                      : _preferredTime!.format(context),
+                  filled: _preferredTime != null,
+                  onTap: _pickTime,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Sessions run about 45 minutes. The counselor may suggest '
+            'another time.',
+            style: textTheme.labelMedium,
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'Anything they should know? (optional)',
+            style: textTheme.labelMedium,
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _descriptionController,
+            maxLines: 3,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(
+              hintText: 'Share as much or as little as you like',
+            ),
+          ),
+          const SizedBox(height: 18),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: _isBooking ? null : _submit,
+              icon: _isBooking
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.5,
+                        color: AppColors.onPrimaryContainer,
+                      ),
+                    )
+                  : const Icon(PhosphorIconsFill.paperPlaneTilt),
+              label: const Text('Request session'),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Center(
+            child: Text(
+              'No Google sign-in needed.',
+              style: textTheme.labelMedium,
+            ),
+          ),
         ],
       ),
     );
   }
 }
 
-class _TypeDropdown extends StatelessWidget {
-  const _TypeDropdown({required this.value, required this.onChanged});
+class _Header extends StatelessWidget {
+  const _Header({required this.onBack});
 
-  final AppointmentType value;
-  final ValueChanged<AppointmentType> onChanged;
+  final VoidCallback onBack;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceTint,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.borderSubtle),
-      ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<AppointmentType>(
-          value: value,
-          isExpanded: true,
-          icon: const Icon(
-            PhosphorIconsBold.caretDown,
-            size: 18,
-            color: AppColors.outline,
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 8, 20, 8),
+      child: Row(
+        children: [
+          IconButton(
+            onPressed: onBack,
+            icon: const Icon(PhosphorIconsBold.arrowLeft),
+            tooltip: 'Back',
           ),
-          items: [
-            for (final t in AppointmentType.values)
-              DropdownMenuItem(value: t, child: Text(t.label)),
+          const SizedBox(width: 4),
+          Expanded(
+            child: Text(
+              'Counseling sessions',
+              style: Theme.of(context).textTheme.headlineSmall,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SectionLabel extends StatelessWidget {
+  const _SectionLabel(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    text,
+    style: Theme.of(
+      context,
+    ).textTheme.labelMedium?.copyWith(letterSpacing: 1.5),
+  );
+}
+
+/// Request → counselor confirms → join, as three small clay steps.
+class _HowItWorks extends StatelessWidget {
+  const _HowItWorks();
+
+  static const _steps = [
+    (
+      PhosphorIconsFill.paperPlaneTilt,
+      'You request',
+      AppColors.clayButter,
+      AppColors.clayButterInk,
+    ),
+    (
+      PhosphorIconsFill.sealCheck,
+      'Counselor confirms',
+      AppColors.clayMint,
+      AppColors.clayMintInk,
+    ),
+    (
+      PhosphorIconsFill.videoCamera,
+      'Join the call',
+      AppColors.claySky,
+      AppColors.claySkyInk,
+    ),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Clay(
+      inset: true,
+      depth: 0.5,
+      color: AppColors.clayWell,
+      borderRadius: 20,
+      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (var i = 0; i < _steps.length; i++) ...[
+            Expanded(
+              child: Column(
+                children: [
+                  ClayIconBadge(
+                    icon: _steps[i].$1,
+                    color: _steps[i].$3,
+                    iconColor: _steps[i].$4,
+                    size: 36,
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    _steps[i].$2,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (i < _steps.length - 1)
+              const Padding(
+                padding: EdgeInsets.only(top: 11),
+                child: Icon(
+                  PhosphorIconsBold.caretRight,
+                  size: 14,
+                  color: AppColors.outline,
+                ),
+              ),
           ],
-          onChanged: (v) {
-            if (v != null) onChanged(v);
-          },
+        ],
+      ),
+    );
+  }
+}
+
+class _TypeChip extends StatelessWidget {
+  const _TypeChip({
+    required this.type,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final AppointmentType type;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Clay(
+        color: selected ? type.color : AppColors.claySurface,
+        borderRadius: 18,
+        depth: 0.6,
+        inset: selected,
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Column(
+          children: [
+            Icon(type.icon, color: type.ink, size: 22),
+            const SizedBox(height: 4),
+            Text(
+              type.label,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                color: AppColors.ink,
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-class _PickerButton extends StatelessWidget {
-  const _PickerButton({
+class _PickerWell extends StatelessWidget {
+  const _PickerWell({
     required this.icon,
     required this.label,
+    required this.filled,
     required this.onTap,
   });
 
   final IconData icon;
   final String label;
+  final bool filled;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return OutlinedButton(
-      onPressed: onTap,
-      child: Row(
-        children: [
-          Icon(icon, size: 18),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.left,
+    return GestureDetector(
+      onTap: onTap,
+      child: Clay(
+        inset: true,
+        depth: 0.5,
+        color: AppColors.clayWell,
+        borderRadius: 18,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 15),
+        child: Row(
+          children: [
+            Icon(icon, size: 18, color: AppColors.inkSoft),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: filled ? FontWeight.w700 : FontWeight.w500,
+                  color: filled ? AppColors.ink : AppColors.outline,
+                ),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -388,23 +557,31 @@ class _CrisisNotice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    final aurine = CrisisContacts.guidanceOffice;
+    return Clay(
+      color: AppColors.clayRose,
+      borderRadius: 18,
+      depth: 0.5,
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: AppColors.crisisBackground,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.crisisBorder),
-      ),
-      child: const Row(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(PhosphorIconsFill.warning, color: AppColors.tertiary, size: 18),
-          SizedBox(width: 10),
+          const Icon(
+            PhosphorIconsFill.warning,
+            color: AppColors.clayRoseInk,
+            size: 18,
+          ),
+          const SizedBox(width: 10),
           Expanded(
             child: Text(
               "If you're in immediate danger, don't wait for this "
-              'appointment — use the SOS button in chat or contact campus '
-              'security right now.',
-              style: TextStyle(fontSize: 12, color: AppColors.tertiary),
+              'appointment. Tap SOS, or call Ms. Aurine at ${aurine.phone} '
+              'right now.',
+              style: const TextStyle(
+                fontSize: 13,
+                color: AppColors.ink,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ],
@@ -414,17 +591,31 @@ class _CrisisNotice extends StatelessWidget {
 }
 
 class _AppointmentTile extends StatelessWidget {
-  const _AppointmentTile({required this.appointment});
+  const _AppointmentTile({required this.appointment, this.past = false});
 
   final Appointment appointment;
+  final bool past;
 
-  String get _statusLabel => switch (appointment.status) {
-    AppointmentStatus.pending => 'Pending Guidance Office confirmation',
-    AppointmentStatus.confirmed => 'Confirmed — ready for your session',
-    AppointmentStatus.declined => 'Declined by the Guidance Office',
+  /// 0 = requested, 1 = confirmed, 2 = video link ready.
+  int get _stage => switch (appointment.status) {
+    AppointmentStatus.pending => 0,
+    AppointmentStatus.declined => 0,
+    AppointmentStatus.confirmed => appointment.meetLink == null ? 1 : 2,
   };
 
-  Future<void> _openLink(BuildContext context, String url) async {
+  String get _statusLabel {
+    if (appointment.status == AppointmentStatus.declined) {
+      return 'Not available. You can request another time.';
+    }
+    if (past) return 'Session ended';
+    return switch (_stage) {
+      0 => 'Waiting for a counselor to confirm',
+      1 => 'Confirmed. Video link coming soon.',
+      _ => 'Confirmed. Video call link ready.',
+    };
+  }
+
+  Future<void> _open(BuildContext context, String url) async {
     final opened = await launchUrl(
       Uri.parse(url),
       mode: LaunchMode.externalApplication,
@@ -438,105 +629,171 @@ class _AppointmentTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
-    return GlassCard(
-      padding: const EdgeInsets.all(16),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          CircleAvatar(
-            backgroundColor: appointment.type == AppointmentType.crisis
-                ? AppColors.crisisBackground
-                : AppColors.surfaceTint,
-            child: Icon(
-              appointment.type == AppointmentType.crisis
-                  ? PhosphorIconsFill.warning
-                  : PhosphorIconsFill.calendarCheck,
-              size: 18,
-              color: AppColors.primary,
+    final a = appointment;
+    final type = a.type;
+    final declined = a.status == AppointmentStatus.declined;
+    final now = DateTime.now();
+
+    return Opacity(
+      opacity: past ? 0.75 : 1,
+      child: GlassCard(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ClayIconBadge(
+                  icon: type.icon,
+                  color: type.color,
+                  iconColor: type.ink,
+                  size: 40,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        a.subject,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.bodyLarge?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 15,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${type.label} · '
+                        '${DateFormat('EEE, MMM d · h:mm a').format(a.start)}',
+                        style: textTheme.bodyMedium?.copyWith(fontSize: 13),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
-          ),
-          const SizedBox(width: 12),
+            if (!past && !declined) ...[
+              const SizedBox(height: 14),
+              _Progress(stage: _stage),
+            ],
+            const SizedBox(height: 10),
+            Text(
+              _statusLabel,
+              style: textTheme.bodyMedium?.copyWith(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: declined
+                    ? AppColors.clayRoseInk
+                    : _stage == 2 && !past
+                    ? AppColors.clayMintInk
+                    : AppColors.inkSoft,
+              ),
+            ),
+            if (a.counselorNote != null) ...[
+              const SizedBox(height: 8),
+              Clay(
+                inset: true,
+                depth: 0.4,
+                color: AppColors.clayWell,
+                borderRadius: 14,
+                padding: const EdgeInsets.all(10),
+                child: Text(
+                  'Guidance Office: ${a.counselorNote}',
+                  style: textTheme.bodyMedium?.copyWith(
+                    color: AppColors.ink,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+            ],
+            if (!past && a.isVideoReady) ...[
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  if (a.canJoin(now))
+                    ElevatedButton.icon(
+                      onPressed: () => JoinCallSheet.show(context, a.meetLink!),
+                      icon: const Icon(PhosphorIconsFill.videoCamera, size: 16),
+                      label: const Text('Join'),
+                    ),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      await Clipboard.setData(ClipboardData(text: a.meetLink!));
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Meet link copied.')),
+                      );
+                    },
+                    icon: const Icon(PhosphorIconsBold.copy, size: 16),
+                    label: const Text('Copy link'),
+                  ),
+                  if (a.calendarEventLink != null)
+                    OutlinedButton.icon(
+                      onPressed: () => _open(context, a.calendarEventLink!),
+                      icon: const Icon(
+                        PhosphorIconsFill.calendarBlank,
+                        size: 16,
+                      ),
+                      label: const Text('Calendar'),
+                    ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Requested → Confirmed → Video link, as a small three-step bar.
+class _Progress extends StatelessWidget {
+  const _Progress({required this.stage});
+
+  final int stage;
+
+  static const _labels = ['Requested', 'Confirmed', 'Video link'];
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        for (var i = 0; i < _labels.length; i++)
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  appointment.subject,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 250),
+                  height: 6,
+                  margin: EdgeInsets.only(
+                    right: i < _labels.length - 1 ? 6 : 0,
+                  ),
+                  decoration: BoxDecoration(
+                    color: i <= stage
+                        ? AppColors.clayMintInk
+                        : AppColors.surfaceContainerHigh,
+                    borderRadius: BorderRadius.circular(999),
                   ),
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: 4),
                 Text(
-                  '${appointment.type.label} · ${DateFormat.yMMMd().add_jm().format(appointment.preferredDate)}',
-                  style: textTheme.labelMedium?.copyWith(
-                    color: AppColors.onSurfaceVariant,
+                  _labels[i],
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: i == stage ? FontWeight.w700 : FontWeight.w500,
+                    color: i <= stage ? AppColors.ink : AppColors.outline,
                   ),
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  _statusLabel,
-                  style: textTheme.labelMedium?.copyWith(
-                    color: AppColors.outline,
-                  ),
-                ),
-                if (appointment.counselorNote != null) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    'Guidance Office: ${appointment.counselorNote}',
-                    style: textTheme.bodyMedium?.copyWith(
-                      color: AppColors.primary,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-                if (appointment.status == AppointmentStatus.confirmed &&
-                    appointment.meetLink != null) ...[
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      OutlinedButton.icon(
-                        onPressed: () =>
-                            _openLink(context, appointment.meetLink!),
-                        icon: const Icon(
-                          PhosphorIconsFill.videoCamera,
-                          size: 16,
-                        ),
-                        label: const Text('Join Google Meet'),
-                      ),
-                      if (appointment.calendarEventLink != null)
-                        OutlinedButton.icon(
-                          onPressed: () => _openLink(
-                            context,
-                            appointment.calendarEventLink!,
-                          ),
-                          icon: const Icon(
-                            PhosphorIconsFill.calendarBlank,
-                            size: 16,
-                          ),
-                          label: const Text('View in Calendar'),
-                        ),
-                    ],
-                  ),
-                ] else if (appointment.status == AppointmentStatus.pending) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    'The Google Meet link will appear here once a counselor '
-                    'confirms.',
-                    style: textTheme.labelMedium?.copyWith(
-                      color: AppColors.tertiary,
-                    ),
-                  ),
-                ],
               ],
             ),
           ),
-        ],
-      ),
+      ],
     );
   }
 }

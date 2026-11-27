@@ -89,14 +89,15 @@ class AppTheme {
         elevation: 0,
         surfaceTintColor: Colors.transparent,
         titleTextStyle: textTheme.headlineSmall,
-        iconTheme: const IconThemeData(color: AppColors.primary),
+        iconTheme: const IconThemeData(color: AppColors.ink),
       ),
+      iconTheme: const IconThemeData(color: AppColors.ink),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
           backgroundColor: AppColors.primaryContainer,
           foregroundColor: AppColors.onPrimaryContainer,
-          elevation: 6,
-          shadowColor: AppColors.clayShadow.withValues(alpha: 0.5),
+          elevation: 8,
+          shadowColor: AppColors.primaryContainer.withValues(alpha: 0.55),
           padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(22),
@@ -115,11 +116,11 @@ class AppTheme {
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          foregroundColor: AppColors.primary,
+          foregroundColor: AppColors.ink,
           backgroundColor: AppColors.claySurface,
           side: const BorderSide(color: Colors.white, width: 1.5),
-          elevation: 3,
-          shadowColor: AppColors.clayShadow.withValues(alpha: 0.35),
+          elevation: 4,
+          shadowColor: AppColors.clayShadow.withValues(alpha: 0.4),
           padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(20),
@@ -132,7 +133,10 @@ class AppTheme {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: AppColors.clayLavender.withValues(alpha: 0.45),
+        fillColor: AppColors.clayWell,
+        prefixIconColor: AppColors.inkSoft,
+        suffixIconColor: AppColors.inkSoft,
+        hintStyle: textTheme.bodyLarge?.copyWith(color: AppColors.outline),
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 16,
           vertical: 14,
@@ -164,7 +168,7 @@ class AppTheme {
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        backgroundColor: AppColors.primary,
+        backgroundColor: AppColors.ink,
         contentTextStyle: textTheme.bodyMedium?.copyWith(color: Colors.white),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
       ),

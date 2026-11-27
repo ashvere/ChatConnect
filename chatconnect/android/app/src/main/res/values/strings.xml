@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="widget_description">Mental health quote of the day</string>
+    <string name="widget_description">Daily quote, a quick mood check-in, and shortcuts to Kai, breathing and SOS</string>
     <string name="widget_brand">ChatConnect</string>
     <string name="widget_default_quote">Open ChatConnect to load today\'s quote…</string>
     <string name="widget_default_author">— ChatConnect</string>
+    <string name="widget_mood_prompt">How are you feeling?</string>
+    <string name="widget_action_kai">💬 Kai</string>
+    <string name="widget_action_breathe">🫧 Breathe</string>
+    <string name="widget_action_sos">🆘 SOS</string>
 </resources>

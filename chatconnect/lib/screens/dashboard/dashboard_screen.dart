@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:provider/provider.dart';
@@ -11,23 +12,66 @@ import '../../services/home_widget_service.dart';
 import '../../services/mood_service.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/apple_emoji.dart';
+import '../../widgets/breathing_exercise.dart';
 import '../../widgets/clay.dart';
 import '../../widgets/glass_card.dart';
 import '../../widgets/gradient_background.dart';
 import '../../widgets/interactive_mascot.dart';
 import '../../widgets/speech_bubble.dart';
+import '../chat/widgets/sos_overlay.dart';
+import 'widgets/check_in_sheet.dart';
 import 'widgets/dashboard_fab.dart';
 
 class DashboardScreen extends StatelessWidget {
   const DashboardScreen({super.key});
 
-  static const _moods = [
-    ('😊', 'Happy'),
-    ('😐', 'Okay'),
-    ('😔', 'Sad'),
-    ('😡', 'Angry'),
-    ('😰', 'Anxious'),
-  ];
+  /// Opens the check-in sheet from outside this screen, e.g. when a daily
+  /// reminder is tapped.
+  static Future<void> openCheckIn(BuildContext context) {
+    final mood = context.read<MoodService>();
+    final current = mood.entries.isEmpty ? null : mood.entries.first.moodLabel;
+    return _openCheckIn(context, mood, current);
+  }
+
+  /// Opens the check-in sheet; the saved check-in is logged like an emoji
+  /// tap (plus its note), then routes to whatever next step was picked.
+  static Future<void> _openCheckIn(
+    BuildContext context,
+    MoodService mood,
+    String? currentMood,
+  ) async {
+    final result = await CheckInSheet.show(
+      context,
+      initialMood: currentMood,
+      onSave: (m, note) {
+        mood.logMood(m.emoji, m.label, note: note);
+        HomeWidgetService.pushLatestMood(m.label);
+        _mascotKey.currentState?.reactToMood(m.label);
+      },
+    );
+    if (result == null || !context.mounted) return;
+    if (result.crisisLanguage) {
+      // On-device only, like the journal: no alert is sent; the student
+      // gets the same SOS contacts the chat shows.
+      await SosOverlay.show(
+        context,
+        onConnectCounselor: () => context.go('/chat/session-counselor-1'),
+      );
+      return;
+    }
+    switch (result.nextStep) {
+      case CheckInNextStep.kai:
+        context.go('/chat/session-kai-main');
+      case CheckInNextStep.journal:
+        context.push('/journal');
+      case CheckInNextStep.breathing:
+        BreathingExercise.show(context);
+      case CheckInNextStep.counselor:
+        context.go('/chat/session-counselor-1');
+      case null:
+        break;
+    }
+  }
 
   /// Lets the dashboard drive the mascot imperatively — e.g.
   /// `_mascotKey.currentState?.playSuccessAnimation();` after a journal
@@ -42,6 +86,21 @@ class DashboardScreen extends StatelessWidget {
   /// Call shortly after navigating here so the mascot's state has attached.
   static void triggerBreathingExercise() {
     _mascotKey.currentState?.startBreathingExercise();
+  }
+
+  /// Time-of-day greeting; matches the home screen widget's.
+  static String _greeting() {
+    final hour = DateTime.now().hour;
+    if (hour < 5) return 'Hi';
+    if (hour < 12) return 'Good morning';
+    if (hour < 18) return 'Good afternoon';
+    return 'Good evening';
+  }
+
+  /// Plays the mascot's reaction to [label] from outside this screen — e.g.
+  /// when a mood is logged from the home screen widget.
+  static void reactToMood(String label) {
+    _mascotKey.currentState?.reactToMood(label);
   }
 
   /// Maps the dashboard's 5-way mood log onto the mascot's coarser motion
@@ -87,7 +146,7 @@ class DashboardScreen extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Good morning, ${user?.fullName ?? 'friend'}!',
+                            '${_greeting()}, ${user?.fullName ?? 'friend'}!',
                             style: textTheme.headlineSmall,
                           ),
                           Text(
@@ -133,17 +192,28 @@ class DashboardScreen extends StatelessWidget {
                         clipBehavior: Clip.none,
                         child: Row(
                           children: [
-                            for (final m in _moods)
+                            for (final m in moodOptions)
                               Padding(
                                 padding: const EdgeInsets.only(right: 12),
                                 child: _MoodButton(
-                                  emoji: m.$1,
-                                  label: m.$2,
+                                  emoji: m.emoji,
+                                  label: m.label,
+                                  color: m.color,
+                                  selected: moodLabel == m.label,
                                   onTap: () {
-                                    mood.logMood(m.$1, m.$2);
-                                    HomeWidgetService.pushLatestMood(m.$2);
-                                    _mascotKey.currentState
-                                        ?.playSuccessAnimation();
+                                    // A light tap for upbeat moods, a softer
+                                    // click for low ones.
+                                    if (m.label == 'Happy' ||
+                                        m.label == 'Okay') {
+                                      HapticFeedback.lightImpact();
+                                    } else {
+                                      HapticFeedback.selectionClick();
+                                    }
+                                    mood.logMood(m.emoji, m.label);
+                                    HomeWidgetService.pushLatestMood(m.label);
+                                    _mascotKey.currentState?.reactToMood(
+                                      m.label,
+                                    );
                                   },
                                 ),
                               ),
@@ -160,7 +230,8 @@ class DashboardScreen extends StatelessWidget {
                             ),
                           ),
                           ElevatedButton.icon(
-                            onPressed: () {},
+                            onPressed: () =>
+                                _openCheckIn(context, mood, moodLabel),
                             icon: const Icon(
                               PhosphorIconsBold.arrowRight,
                               size: 16,
@@ -174,13 +245,14 @@ class DashboardScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 24),
                 GlassCard(
+                  color: AppColors.clayLavender,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
                         children: [
                           const CircleAvatar(
-                            backgroundColor: AppColors.surfaceTint,
+                            backgroundColor: AppColors.claySurface,
                             backgroundImage: AssetImage('assets/pfp.png'),
                           ),
                           const SizedBox(width: 12),
@@ -192,13 +264,13 @@ class DashboardScreen extends StatelessWidget {
                                 children: [
                                   const CircleAvatar(
                                     radius: 3,
-                                    backgroundColor: Colors.green,
+                                    backgroundColor: AppColors.clayMintInk,
                                   ),
                                   const SizedBox(width: 6),
                                   Text(
                                     'Online - ready to help',
                                     style: textTheme.labelMedium?.copyWith(
-                                      color: AppColors.primary,
+                                      color: AppColors.clayMintInk,
                                       fontWeight: FontWeight.w700,
                                     ),
                                   ),
@@ -213,9 +285,12 @@ class DashboardScreen extends StatelessWidget {
                         width: double.infinity,
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
-                          color: AppColors.clayLavender,
+                          color: AppColors.claySurface,
                           borderRadius: BorderRadius.circular(22),
-                          boxShadow: clayShadows(0.5),
+                          boxShadow: clayShadows(
+                            0.4,
+                            AppColors.primaryContainer,
+                          ),
                         ),
                         child: Text(
                           '"Hi! I\'m here to listen and support you. Is '
@@ -243,6 +318,8 @@ class DashboardScreen extends StatelessWidget {
                     Expanded(
                       child: _StatCard(
                         icon: PhosphorIconsFill.fire,
+                        color: AppColors.clayPeach,
+                        iconColor: AppColors.clayPeachInk,
                         value: '${mood.streakDays}',
                         label: 'Days Streak',
                       ),
@@ -251,6 +328,8 @@ class DashboardScreen extends StatelessWidget {
                     Expanded(
                       child: _StatCard(
                         icon: PhosphorIconsFill.checkCircle,
+                        color: AppColors.clayMint,
+                        iconColor: AppColors.clayMintInk,
                         value: '${mood.tasksDone}',
                         label: 'Tasks Done',
                       ),
@@ -259,6 +338,8 @@ class DashboardScreen extends StatelessWidget {
                     Expanded(
                       child: _StatCard(
                         icon: PhosphorIconsFill.heart,
+                        color: AppColors.clayRose,
+                        iconColor: AppColors.clayRoseInk,
                         value: '${mood.moodScorePercent}%',
                         label: 'Mood Score',
                       ),
@@ -323,9 +404,10 @@ class _QuoteOfTheDayCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
-    final quote = MentalHealthQuotes.quoteOfTheDay();
+    final quote = MentalHealthQuotes.forMood(moodLabel);
     return GlassCard(
-      borderColor: AppColors.primaryContainer.withValues(alpha: 0.3),
+      color: AppColors.clayPeach,
+      padding: const EdgeInsets.fromLTRB(20, 20, 12, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -333,39 +415,61 @@ class _QuoteOfTheDayCard extends StatelessWidget {
             children: [
               const Icon(
                 PhosphorIconsFill.quotes,
-                color: AppColors.primaryContainer,
+                color: AppColors.clayPeachInk,
               ),
               const SizedBox(width: 8),
               Text(
-                'Quote of the day',
+                moodLabel == null ? 'Quote of the day' : 'A quote for you',
                 style: textTheme.labelMedium?.copyWith(
-                  color: AppColors.primary,
+                  color: AppColors.clayPeachInk,
                   fontWeight: FontWeight.w700,
                 ),
               ),
             ],
           ),
           const SizedBox(height: 14),
-          // The capybara "says" the quote itself: a large bubble holding
-          // the actual quote text, tail pointing right into a fixed mascot
-          // beside it — one reading interaction instead of a static quote
-          // block plus an unrelated random bubble underneath it.
+          // The capybara "says" the quote: the bubble's tail points right
+          // into the half-body mascot, which peeks up from the card's
+          // bottom edge and changes its face with the logged mood.
           Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Expanded(
-                child: SpeechBubble(
-                  text: quote.text,
-                  tailSide: BubbleTailSide.right,
-                  maxWidth: double.infinity,
-                  fontSize: 14,
-                  premium: true,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 250),
+                        child: SpeechBubble(
+                          key: ValueKey(quote.text),
+                          text: quote.text,
+                          tailSide: BubbleTailSide.right,
+                          maxWidth: double.infinity,
+                          fontSize: 14,
+                          premium: true,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Padding(
+                        padding: const EdgeInsets.only(left: 8),
+                        child: Text(
+                          '— ${quote.author}',
+                          style: textTheme.labelMedium?.copyWith(
+                            fontStyle: FontStyle.italic,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 8),
               InteractiveMascot(
                 key: mascotKey,
-                size: 88,
+                size: 104,
+                halfBody: true,
                 moodLabel: moodLabel,
                 moodState: moodState,
                 enableSpeechBubble: false,
@@ -382,12 +486,18 @@ class _MoodButton extends StatelessWidget {
   const _MoodButton({
     required this.emoji,
     required this.label,
+    required this.color,
     required this.onTap,
+    this.selected = false,
   });
 
   final String emoji;
   final String label;
+  final Color color;
   final VoidCallback onTap;
+
+  /// The mood logged most recently — shown pressed into the card.
+  final bool selected;
 
   @override
   Widget build(BuildContext context) {
@@ -396,11 +506,17 @@ class _MoodButton extends StatelessWidget {
       child: GestureDetector(
         onTap: onTap,
         child: Clay(
-          borderRadius: 20,
-          depth: 0.6,
-          color: AppColors.clayLavender,
+          borderRadius: 22,
+          depth: 0.7,
+          inset: selected,
+          color: color,
           padding: const EdgeInsets.all(12),
-          child: AppleEmoji(emoji, size: 32),
+          child: AnimatedScale(
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutBack,
+            scale: selected ? 0.9 : 1,
+            child: AppleEmoji(emoji, size: 32),
+          ),
         ),
       ),
     );
@@ -410,11 +526,15 @@ class _MoodButton extends StatelessWidget {
 class _StatCard extends StatelessWidget {
   const _StatCard({
     required this.icon,
+    required this.color,
+    required this.iconColor,
     required this.value,
     required this.label,
   });
 
   final IconData icon;
+  final Color color;
+  final Color iconColor;
   final String value;
   final String label;
 
@@ -423,11 +543,16 @@ class _StatCard extends StatelessWidget {
     final textTheme = Theme.of(context).textTheme;
     return GlassCard(
       padding: const EdgeInsets.symmetric(vertical: 16),
-      borderRadius: 20,
+      borderRadius: 24,
       child: Column(
         children: [
-          Icon(icon, color: AppColors.primaryContainer),
-          const SizedBox(height: 4),
+          ClayIconBadge(
+            icon: icon,
+            color: color,
+            iconColor: iconColor,
+            size: 40,
+          ),
+          const SizedBox(height: 8),
           Text(value, style: textTheme.headlineSmall),
           Text(
             label.toUpperCase(),
@@ -457,15 +582,15 @@ class _ConversationTile extends StatelessWidget {
         child: Row(
           children: [
             CircleAvatar(
-              backgroundColor: AppColors.primaryContainer.withValues(
-                alpha: 0.15,
-              ),
+              backgroundColor: isAi
+                  ? AppColors.clayLavender
+                  : AppColors.verifiedContainer,
               backgroundImage: isAi ? const AssetImage('assets/pfp.png') : null,
               child: isAi
                   ? null
                   : const Icon(
                       PhosphorIconsFill.user,
-                      color: AppColors.primaryContainer,
+                      color: AppColors.verified,
                     ),
             ),
             const SizedBox(width: 12),
@@ -490,17 +615,19 @@ class _ConversationTile extends StatelessWidget {
               ),
             ),
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               decoration: BoxDecoration(
-                color: AppColors.primary.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(8),
+                color: isAi
+                    ? AppColors.clayLavender
+                    : AppColors.verifiedContainer,
+                borderRadius: BorderRadius.circular(999),
               ),
               child: Text(
                 isAi ? 'AI' : 'Counselor',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 10,
                   fontWeight: FontWeight.w700,
-                  color: AppColors.primary,
+                  color: isAi ? AppColors.clayLavenderInk : AppColors.verified,
                 ),
               ),
             ),

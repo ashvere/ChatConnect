@@ -14,10 +14,12 @@ import 'services/demo/demo_store.dart';
 import 'services/insights_service.dart';
 import 'services/journal_service.dart';
 import 'services/home_widget_service.dart';
+import 'services/reminder_service.dart';
 import 'services/live_chat_repository.dart';
 import 'services/mock_auth_service.dart';
 import 'services/mood_service.dart';
 import 'services/supabase_auth_service.dart';
+import 'services/terms_consent.dart';
 import 'models/user_profile.dart';
 
 // Student app. Counselors use a separate app: lib/main_counselor.dart
@@ -45,6 +47,7 @@ Future<void> main() async {
     client = Supabase.instance.client;
   }
   await HomeWidgetService.initialize();
+  await ReminderService.initialize();
   runApp(
     ChatConnectApp(
       client: client,
@@ -74,14 +77,20 @@ class ChatConnectApp extends StatelessWidget {
               ? SupabaseAuthService(client, appRole: UserRole.student)
               : MockAuthService(demoStore: store),
         ),
+        ChangeNotifierProvider(create: (_) => TermsConsent()),
         // The real (or demo) Guidance Office chat replaces the old canned
         // counselor replies in both modes.
         Provider<ChatRepository>(
           create: (_) => LiveChatRepository(includeOfflineCounselor: false),
         ),
-        ChangeNotifierProvider(create: (_) => MoodService()),
+        ChangeNotifierProvider(
+          create: (context) =>
+              MoodService(client: client, auth: context.read<AuthService>()),
+        ),
         ChangeNotifierProvider(create: (_) => InsightsService()),
-        ChangeNotifierProvider(create: (_) => JournalService()),
+        ChangeNotifierProvider(
+          create: (_) => JournalService(withSamples: client == null),
+        ),
         ChangeNotifierProvider(
           create: (context) => AppointmentService(
             client: client,

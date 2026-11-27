@@ -1,10 +1,7 @@
 /// Central place for every phone number shown on crisis/SOS UI.
 ///
-/// TODO(product): these are placeholders. Replace with WVSU Guidance
-/// Office's actual verified numbers (campus security, on-call counselor,
-/// and the nearest partnered psychiatric hospital/ER) before this reaches
-/// real students. Do not guess a real hospital's number here — a wrong
-/// number on a crisis screen is worse than an honest "not configured yet".
+/// Numbers here were provided by the project team (2026-11-26). Only add
+/// verified numbers — a wrong number on a crisis screen is worse than none.
 class CrisisContact {
   const CrisisContact({required this.label, required this.phone});
 
@@ -19,19 +16,14 @@ class CrisisContacts {
   CrisisContacts._();
 
   static const guidanceOffice = CrisisContact(
-    label: 'WVSU Guidance Office',
-    phone: null, // TODO: verified crisis line number
-  );
-
-  static const campusSecurity = CrisisContact(
-    label: 'Campus Security',
-    phone: null, // TODO: verified number
+    label: 'Ms. Aurine · WVSU Guidance Office',
+    phone: '0951-218-0827',
   );
 
   static const psychiatricEmergency = CrisisContact(
-    label: 'Psychiatric Emergency / Nearest ER',
-    phone: null, // TODO: verified partnered hospital number
+    label: 'WVSU Medical Center · Psychiatric Ward',
+    phone: '0906-457-1619',
   );
 
-  static const all = [guidanceOffice, campusSecurity, psychiatricEmergency];
+  static const all = [guidanceOffice, psychiatricEmergency];
 }

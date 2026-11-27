@@ -110,6 +110,9 @@ class SupabaseAuthService extends AuthService {
       }
       notifyListeners();
     } on AuthException catch (e) {
+      if (e.message.toLowerCase().contains('email not confirmed')) {
+        throw EmailNotConfirmedException(email.toLowerCase());
+      }
       throw Exception(_friendly(e));
     } on PostgrestException {
       await _client.auth.signOut();
@@ -121,24 +124,49 @@ class SupabaseAuthService extends AuthService {
   }
 
   @override
-  Future<void> signUp({
+  Future<bool> signUp({
     required String fullName,
     required String studentId,
     required String email,
     required String password,
+    Gender? gender,
+    DateTime? birthday,
+    String? acceptedTermsVersion,
   }) async {
+    final cleanId = studentId.trim().toUpperCase();
     try {
-      final res = await _client.auth.signUp(
-        email: email.trim(),
-        password: password,
-        // Read by the handle_new_user trigger. Role is never taken from here.
-        data: {'full_name': fullName.trim(), 'student_id': studentId.trim()},
+      final taken = await _client.rpc(
+        'student_id_taken',
+        params: {'p_student_id': cleanId},
       );
-      if (res.session == null) {
+      if (taken == true) {
         throw Exception(
-          'Account created. Check your email to confirm it, then log in.',
+          'This school ID already has an account. Try logging in instead.',
         );
       }
+    } on PostgrestException {
+      // Check not available (migration not run yet): the unique index
+      // still stops duplicates when the account is created.
+    }
+    try {
+      final res = await _client.auth.signUp(
+        email: email.trim().toLowerCase(),
+        password: password,
+        // Read by the handle_new_user trigger. Role is never taken from here.
+        data: {
+          'full_name': fullName.trim(),
+          'student_id': cleanId,
+          if (gender != null) 'gender': gender.dbValue,
+          if (birthday != null)
+            'birthday':
+                '${birthday.year.toString().padLeft(4, '0')}-'
+                '${birthday.month.toString().padLeft(2, '0')}-'
+                '${birthday.day.toString().padLeft(2, '0')}',
+          'terms_version': ?acceptedTermsVersion,
+        },
+      );
+      // Email confirmation is on: the student logs in after confirming.
+      if (res.session == null) return false;
       final profile = await _loadProfile(res.user!.id);
       if (profile.role != appRole) {
         await _client.auth.signOut();
@@ -146,9 +174,30 @@ class SupabaseAuthService extends AuthService {
       }
       _currentUser = profile;
       notifyListeners();
+      return true;
     } on AuthException catch (e) {
       throw Exception(_friendly(e));
     }
+  }
+
+  @override
+  Future<void> acceptTerms(String version) async {
+    final user = _currentUser;
+    if (user == null) throw Exception('Please log in again.');
+    try {
+      // See supabase/migrations/20261126020000_terms_acceptance.sql.
+      await _client.rpc('accept_terms', params: {'p_version': version});
+    } on PostgrestException catch (e) {
+      if (e.code == 'PGRST202') {
+        throw Exception(
+          'Terms agreement is not set up on the server yet. Ask the team to '
+          'run the terms_acceptance migration.',
+        );
+      }
+      throw Exception('Could not save your agreement. Please try again.');
+    }
+    _currentUser = user.copyWith(termsVersion: version);
+    notifyListeners();
   }
 
   @override
@@ -203,9 +252,81 @@ class SupabaseAuthService extends AuthService {
     notifyListeners();
   }
 
+  @override
+  Future<void> updateProfile({
+    required String fullName,
+    String? course,
+    Gender? gender,
+    DateTime? birthday,
+  }) async {
+    final user = _currentUser;
+    if (user == null) throw Exception('Please log in again.');
+    try {
+      // Only this function may change a profile; see
+      // supabase/migrations/20261126010000_edit_own_profile.sql.
+      await _client.rpc(
+        'update_my_profile',
+        params: {
+          'p_full_name': fullName.trim(),
+          'p_course': course?.trim(),
+          'p_gender': gender?.dbValue,
+          'p_birthday': birthday == null
+              ? null
+              : '${birthday.year.toString().padLeft(4, '0')}-'
+                    '${birthday.month.toString().padLeft(2, '0')}-'
+                    '${birthday.day.toString().padLeft(2, '0')}',
+        },
+      );
+    } on PostgrestException catch (e) {
+      if (e.code == 'PGRST202') {
+        throw Exception(
+          'Profile editing isn\'t set up on the server yet. Ask the team to '
+          'run the edit_own_profile migration.',
+        );
+      }
+      throw Exception(e.message);
+    }
+    final kai = user.kaiCompanionActive;
+    _currentUser = (await _loadProfile(
+      user.id,
+    )).copyWith(kaiCompanionActive: kai);
+    notifyListeners();
+  }
+
+  @override
+  Future<void> resendConfirmation(String email) async {
+    try {
+      await _client.auth.resend(
+        type: OtpType.signup,
+        email: email.trim().toLowerCase(),
+      );
+    } on AuthException catch (e) {
+      final msg = e.message.toLowerCase();
+      if (msg.contains('rate limit') ||
+          msg.contains('security purposes') ||
+          e.statusCode == '429') {
+        throw Exception(
+          'Please wait a minute before asking for another email.',
+        );
+      }
+      throw Exception(_friendly(e));
+    }
+  }
+
   String _friendly(AuthException e) {
     final msg = e.message.toLowerCase();
     if (msg.contains('invalid login')) return 'Wrong email or password.';
+    if (msg.contains('already registered') || msg.contains('already exists')) {
+      return 'This email already has an account. Try logging in instead.';
+    }
+    if (msg.contains('database error')) {
+      // The unique school ID index or another profile rule refused it.
+      return 'Could not create the account. This school ID may already be '
+          'registered.';
+    }
+    if (msg.contains('rate limit')) {
+      return 'Too many sign-ups right now. Please try again in a few minutes.';
+    }
     if (msg.contains('email not confirmed')) {
       return 'Please confirm your email first, then log in.';
     }

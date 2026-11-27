@@ -1,9 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../../models/insights_models.dart';
+import '../../models/mood_entry.dart';
 import '../../services/insights_service.dart';
+import '../../services/mood_service.dart';
 import '../../theme/app_colors.dart';
+import '../../widgets/breathing_exercise.dart';
 import '../../widgets/clay.dart';
 import '../../widgets/glass_card.dart';
 import '../../widgets/glass_chip.dart';
@@ -21,11 +27,109 @@ class _InsightsScreenState extends State<InsightsScreen> {
   int _rangeIndex = 0;
   static const _ranges = ['This Week', 'This Month', 'This Year'];
 
+  /// Buckets check-ins for the selected range: the last 7 days, the last
+  /// 30 days, or the last 12 months. Empty buckets stay null (gaps).
+  static ({List<MoodPoint> points, int labelEvery, int count}) _trend(
+    List<MoodEntry> entries,
+    int range,
+  ) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+
+    MoodPoint bucket(Iterable<MoodEntry> items, String label, String detail) {
+      final list = items.toList();
+      final counts = <String, int>{};
+      for (final e in list) {
+        counts[e.moodLabel] = (counts[e.moodLabel] ?? 0) + 1;
+      }
+      // Most frequent mood; ties go to the most recent (entries are
+      // newest first).
+      String? top;
+      for (final e in list) {
+        if (top == null || counts[e.moodLabel]! > counts[top]!) {
+          top = e.moodLabel;
+        }
+      }
+      return MoodPoint(
+        label: label,
+        value: MoodService.averageScore(list),
+        mood: top,
+        detail: detail,
+      );
+    }
+
+    if (range == 2) {
+      final points = [
+        for (var i = 11; i >= 0; i--)
+          () {
+            final m = DateTime(today.year, today.month - i);
+            return bucket(
+              entries.where(
+                (e) =>
+                    e.createdAt.year == m.year && e.createdAt.month == m.month,
+              ),
+              DateFormat.MMM().format(m),
+              DateFormat.yMMMM().format(m),
+            );
+          }(),
+      ];
+      final since = DateTime(today.year, today.month - 11);
+      return (
+        points: points,
+        labelEvery: 2,
+        count: entries.where((e) => !e.createdAt.isBefore(since)).length,
+      );
+    }
+
+    final days = range == 1 ? 30 : 7;
+    final points = [
+      for (var i = days - 1; i >= 0; i--)
+        () {
+          final d = today.subtract(Duration(days: i));
+          return bucket(
+            entries.where(
+              (e) =>
+                  e.createdAt.year == d.year &&
+                  e.createdAt.month == d.month &&
+                  e.createdAt.day == d.day,
+            ),
+            range == 1 ? DateFormat.MMMd().format(d) : DateFormat.E().format(d),
+            DateFormat('EEE, MMM d').format(d),
+          );
+        }(),
+    ];
+    final since = today.subtract(Duration(days: days - 1));
+    return (
+      points: points,
+      labelEvery: range == 1 ? 7 : 1,
+      count: entries.where((e) => !e.createdAt.isBefore(since)).length,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     final insights = context.watch<InsightsService>();
     final summary = insights.weeklySummary;
+    final mood = context.watch<MoodService>();
+    final trend = _trend(mood.entries, _rangeIndex);
+
+    // "This Week at a Glance": last 7 days vs the 7 before.
+    final now = DateTime.now();
+    final weekAgo = now.subtract(const Duration(days: 7));
+    final twoWeeksAgo = now.subtract(const Duration(days: 14));
+    final thisWeekAvg = MoodService.averageScore(
+      mood.entries.where((e) => e.createdAt.isAfter(weekAgo)),
+    );
+    final lastWeekAvg = MoodService.averageScore(
+      mood.entries.where(
+        (e) =>
+            e.createdAt.isAfter(twoWeeksAgo) && !e.createdAt.isAfter(weekAgo),
+      ),
+    );
+    final weekDelta = thisWeekAvg != null && lastWeekAvg != null
+        ? thisWeekAvg - lastWeekAvg
+        : null;
 
     return Scaffold(
       body: GradientBackground(
@@ -57,23 +161,20 @@ class _InsightsScreenState extends State<InsightsScreen> {
               ),
               const SizedBox(height: 24),
               GlassCard(
-                borderColor: AppColors.primary.withValues(alpha: 0.2),
+                color: AppColors.clayLavender,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
-                        const Icon(
-                          PhosphorIconsFill.brain,
-                          color: AppColors.primary,
+                        const ClayIconBadge(
+                          icon: PhosphorIconsFill.brain,
+                          color: AppColors.claySurface,
+                          iconColor: AppColors.clayLavenderInk,
+                          size: 38,
                         ),
-                        const SizedBox(width: 8),
-                        Text(
-                          "Kai's Insight",
-                          style: textTheme.headlineSmall?.copyWith(
-                            color: AppColors.primary,
-                          ),
-                        ),
+                        const SizedBox(width: 12),
+                        Text("Kai's Insight", style: textTheme.headlineSmall),
                       ],
                     ),
                     const SizedBox(height: 12),
@@ -100,11 +201,13 @@ class _InsightsScreenState extends State<InsightsScreen> {
                       children: [
                         Row(
                           children: [
-                            const Icon(
-                              PhosphorIconsFill.trendUp,
-                              color: AppColors.primary,
+                            const ClayIconBadge(
+                              icon: PhosphorIconsFill.trendUp,
+                              color: AppColors.claySky,
+                              iconColor: AppColors.claySkyInk,
+                              size: 38,
                             ),
-                            const SizedBox(width: 8),
+                            const SizedBox(width: 12),
                             Text('Mood Trend', style: textTheme.headlineSmall),
                           ],
                         ),
@@ -114,22 +217,33 @@ class _InsightsScreenState extends State<InsightsScreen> {
                             vertical: 3,
                           ),
                           decoration: BoxDecoration(
-                            color: AppColors.primary.withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(4),
+                            color: AppColors.clayLavender,
+                            borderRadius: BorderRadius.circular(999),
                           ),
-                          child: const Text(
-                            'AI ANALYZED',
-                            style: TextStyle(
-                              fontSize: 9,
+                          child: Text(
+                            '${trend.count} check-in${trend.count == 1 ? '' : 's'}',
+                            style: const TextStyle(
+                              fontSize: 10,
                               fontWeight: FontWeight.w700,
-                              color: AppColors.primary,
+                              color: AppColors.clayLavenderInk,
                             ),
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 8),
-                    MoodTrendChart(points: insights.weeklyMoodTrend),
+                    const SizedBox(height: 4),
+                    Text(
+                      'From your daily check-ins',
+                      style: textTheme.bodyMedium?.copyWith(fontSize: 13),
+                    ),
+                    const SizedBox(height: 12),
+                    if (trend.count == 0)
+                      _TrendEmpty(range: _ranges[_rangeIndex].toLowerCase())
+                    else
+                      MoodTrendChart(
+                        points: trend.points,
+                        labelEvery: trend.labelEvery,
+                      ),
                   ],
                 ),
               ),
@@ -140,11 +254,13 @@ class _InsightsScreenState extends State<InsightsScreen> {
                   children: [
                     Row(
                       children: [
-                        const Icon(
-                          PhosphorIconsFill.calendarBlank,
-                          color: AppColors.primary,
+                        const ClayIconBadge(
+                          icon: PhosphorIconsFill.calendarBlank,
+                          color: AppColors.clayButter,
+                          iconColor: AppColors.clayButterInk,
+                          size: 38,
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 12),
                         Text(
                           'This Week at a Glance',
                           style: textTheme.headlineSmall,
@@ -160,24 +276,40 @@ class _InsightsScreenState extends State<InsightsScreen> {
                             child: Row(
                               children: [
                                 Text(
-                                  summary.averageMood.toStringAsFixed(1),
-                                  style: textTheme.headlineSmall?.copyWith(
-                                    color: AppColors.primary,
+                                  thisWeekAvg?.toStringAsFixed(1) ?? '–',
+                                  style: textTheme.headlineSmall,
+                                ),
+                                if (thisWeekAvg != null)
+                                  const Text(
+                                    ' /10',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: AppColors.outline,
+                                    ),
                                   ),
-                                ),
-                                const Icon(
-                                  PhosphorIconsFill.arrowUp,
-                                  size: 14,
-                                  color: AppColors.primary,
-                                ),
-                                Text(
-                                  summary.moodDelta.toStringAsFixed(1),
-                                  style: const TextStyle(
-                                    fontSize: 10,
-                                    color: AppColors.primary,
-                                    fontWeight: FontWeight.w700,
+                                if (weekDelta != null &&
+                                    weekDelta.abs() >= 0.05) ...[
+                                  const SizedBox(width: 4),
+                                  Icon(
+                                    weekDelta > 0
+                                        ? PhosphorIconsFill.arrowUp
+                                        : PhosphorIconsFill.arrowDown,
+                                    size: 14,
+                                    color: weekDelta > 0
+                                        ? AppColors.clayMintInk
+                                        : AppColors.claySkyInk,
                                   ),
-                                ),
+                                  Text(
+                                    weekDelta.abs().toStringAsFixed(1),
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      color: weekDelta > 0
+                                          ? AppColors.clayMintInk
+                                          : AppColors.claySkyInk,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
                               ],
                             ),
                           ),
@@ -188,23 +320,19 @@ class _InsightsScreenState extends State<InsightsScreen> {
                             label: 'Total Chats',
                             child: Text(
                               '${summary.totalChats}',
-                              style: textTheme.headlineSmall?.copyWith(
-                                color: AppColors.primary,
-                              ),
+                              style: textTheme.headlineSmall,
                             ),
                           ),
                         ),
                       ],
                     ),
                     const SizedBox(height: 12),
-                    Container(
-                      width: double.infinity,
+                    Clay(
+                      inset: true,
+                      depth: 0.6,
+                      color: AppColors.clayWell,
+                      borderRadius: 18,
                       padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: AppColors.borderSubtle),
-                      ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -223,7 +351,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
                                 style: const TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w700,
-                                  color: AppColors.primary,
+                                  color: AppColors.clayMintInk,
                                 ),
                               ),
                             ],
@@ -234,8 +362,8 @@ class _InsightsScreenState extends State<InsightsScreen> {
                             child: LinearProgressIndicator(
                               value: summary.copingScorePercent / 100,
                               minHeight: 8,
-                              backgroundColor: AppColors.surfaceTint,
-                              color: AppColors.primary,
+                              backgroundColor: AppColors.claySurface,
+                              color: AppColors.clayMintInk,
                             ),
                           ),
                         ],
@@ -245,29 +373,21 @@ class _InsightsScreenState extends State<InsightsScreen> {
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: AppColors.primaryContainer.withValues(
-                          alpha: 0.1,
-                        ),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border(
-                          left: BorderSide(
-                            color: AppColors.primaryContainer,
-                            width: 4,
-                          ),
-                        ),
+                        color: AppColors.clayButter,
+                        borderRadius: BorderRadius.circular(18),
                       ),
                       child: Row(
                         children: [
                           const Icon(
                             PhosphorIconsFill.lightbulb,
-                            color: AppColors.primaryContainer,
+                            color: AppColors.clayButterInk,
                           ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               'Kai suggests focusing on sleep quality this weekend.',
                               style: TextStyle(
-                                color: AppColors.primary,
+                                color: AppColors.ink,
                                 fontSize: 13,
                               ),
                             ),
@@ -285,11 +405,13 @@ class _InsightsScreenState extends State<InsightsScreen> {
                   children: [
                     Row(
                       children: [
-                        const Icon(
-                          PhosphorIconsFill.chatsCircle,
-                          color: AppColors.primary,
+                        const ClayIconBadge(
+                          icon: PhosphorIconsFill.chatsCircle,
+                          color: AppColors.clayPeach,
+                          iconColor: AppColors.clayPeachInk,
+                          size: 38,
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 12),
                         Text('Your Words', style: textTheme.headlineSmall),
                       ],
                     ),
@@ -307,7 +429,9 @@ class _InsightsScreenState extends State<InsightsScreen> {
                               fontWeight: w.weight > 20
                                   ? FontWeight.w700
                                   : FontWeight.w400,
-                              color: AppColors.primary.withValues(alpha: 0.8),
+                              color: w.weight > 20
+                                  ? AppColors.ink
+                                  : AppColors.inkSoft,
                             ),
                           ),
                       ],
@@ -321,16 +445,15 @@ class _InsightsScreenState extends State<InsightsScreen> {
                 style: textTheme.labelMedium?.copyWith(letterSpacing: 1.5),
               ),
               const SizedBox(height: 12),
-              _RecommendationTile(
-                icon: PhosphorIconsFill.wind,
-                title: 'Breathing Exercise',
-                subtitle: '5-minute session',
-              ),
-              const SizedBox(height: 12),
-              _RecommendationTile(
-                icon: PhosphorIconsFill.notePencil,
-                title: 'Journal Prompts',
-                subtitle: 'Unpack exam triggers',
+              GestureDetector(
+                onTap: () => BreathingExercise.show(context),
+                child: const _RecommendationTile(
+                  color: AppColors.claySky,
+                  iconColor: AppColors.claySkyInk,
+                  icon: PhosphorIconsFill.wind,
+                  title: 'Breathing Exercise',
+                  subtitle: '1-minute guided session',
+                ),
               ),
               const SizedBox(height: 24),
               GlassCard(
@@ -339,11 +462,13 @@ class _InsightsScreenState extends State<InsightsScreen> {
                   children: [
                     Row(
                       children: [
-                        const Icon(
-                          PhosphorIconsFill.trophy,
-                          color: AppColors.primary,
+                        const ClayIconBadge(
+                          icon: PhosphorIconsFill.trophy,
+                          color: AppColors.clayButter,
+                          iconColor: AppColors.clayButterInk,
+                          size: 38,
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 12),
                         Text('Achievements', style: textTheme.headlineSmall),
                       ],
                     ),
@@ -364,11 +489,14 @@ class _InsightsScreenState extends State<InsightsScreen> {
                                   width: 56,
                                   height: 56,
                                   decoration: BoxDecoration(
-                                    color: AppColors.clayLavender,
+                                    color: AppColors.clayButter,
                                     shape: BoxShape.circle,
                                     boxShadow: clayShadows(0.5),
                                   ),
-                                  child: Icon(a.icon, color: AppColors.primary),
+                                  child: Icon(
+                                    a.icon,
+                                    color: AppColors.clayButterInk,
+                                  ),
                                 ),
                                 const SizedBox(height: 6),
                                 SizedBox(
@@ -379,7 +507,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
                                     style: const TextStyle(
                                       fontSize: 9,
                                       fontWeight: FontWeight.w700,
-                                      color: AppColors.primary,
+                                      color: AppColors.ink,
                                     ),
                                   ),
                                 ),
@@ -408,13 +536,12 @@ class _StatBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return Clay(
+      inset: true,
+      depth: 0.6,
+      color: AppColors.clayWell,
+      borderRadius: 18,
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.borderSubtle),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -435,9 +562,13 @@ class _RecommendationTile extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.subtitle,
+    required this.color,
+    required this.iconColor,
   });
 
   final IconData icon;
+  final Color color;
+  final Color iconColor;
   final String title;
   final String subtitle;
 
@@ -448,10 +579,7 @@ class _RecommendationTile extends StatelessWidget {
       padding: const EdgeInsets.all(14),
       child: Row(
         children: [
-          CircleAvatar(
-            backgroundColor: AppColors.primary.withValues(alpha: 0.1),
-            child: Icon(icon, color: AppColors.primary),
-          ),
+          ClayIconBadge(icon: icon, color: color, iconColor: iconColor),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -472,6 +600,47 @@ class _RecommendationTile extends StatelessWidget {
             ),
           ),
           ElevatedButton(onPressed: () {}, child: const Text('Try Now')),
+        ],
+      ),
+    );
+  }
+}
+
+/// Shown instead of the chart when there are no check-ins in the range.
+class _TrendEmpty extends StatelessWidget {
+  const _TrendEmpty({required this.range});
+
+  final String range;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    return Clay(
+      inset: true,
+      depth: 0.5,
+      color: AppColors.clayWell,
+      borderRadius: 20,
+      padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
+      child: Column(
+        children: [
+          const Text('🌱', style: TextStyle(fontSize: 32)),
+          const SizedBox(height: 8),
+          Text(
+            'No check-ins $range yet',
+            style: textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Log how you feel on Home and your mood trend grows here.',
+            textAlign: TextAlign.center,
+            style: textTheme.bodyMedium,
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: () => context.go('/dashboard'),
+            icon: const Icon(PhosphorIconsFill.smiley, size: 18),
+            label: const Text('Check in now'),
+          ),
         ],
       ),
     );

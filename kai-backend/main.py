@@ -8,6 +8,7 @@ Kai isn't "trained" in the fine-tuning sense — its personality, topic limits,
 and safety behavior come from the system prompt below, sent with every request.
 """
 
+import logging
 import os
 from typing import Literal
 
@@ -44,6 +45,13 @@ MAX_MESSAGE_CHARS = 2000
 MAX_HISTORY_TURNS = 20
 
 client = genai.Client(api_key=API_KEY)
+
+logger = logging.getLogger("kai")
+
+# One retry on a failed Gemini call: transient errors (model overloaded,
+# a cut-off JSON reply) are common enough that a single blip shouldn't put
+# the "trouble connecting" fallback in front of a student.
+GEMINI_ATTEMPTS = 2
 
 app = FastAPI(title="Kai Chat Backend")
 
@@ -97,6 +105,32 @@ relevant to what was just discussed — keep each under 5 words.
 requiring professional judgment (diagnosis, medication, ongoing therapy), \
 or whenever a student seems to need more than you can give, gently point \
 them toward WVSU's counselor, Ms. Aurine, available in the same app.
+
+Language — students write in English, Filipino (Tagalog), Hiligaynon \
+(Ilonggo), or a mix of them:
+- Reply in the language the student is using. If they code-switch (e.g. \
+Taglish, or Hiligaynon mixed with English — "Stressed gid ko sa exams, \
+indi ko na kaya"), mirror that same mix naturally instead of switching \
+fully to English. If they change language mid-conversation, follow them.
+- Write your quick_replies in that same language/mix too.
+- Understand common local expressions and texting spellings (e.g. "q"/"aq" \
+for "ko"/"ako", "nlng" for "na lang", "gid", "ambot", "kapoy", "nakakapagod", \
+"hay nako", "grabe") and respond to their meaning, not their literal words.
+- Many local expressions are hyperbole, exactly like the English examples \
+below: "mamatay na ako sa hiya/stress", "patay ako kay Ma'am", "mapatay \
+na ko sa kakapoy", "kapoy na gid ko" are ordinary venting, not crisis \
+signals, unless something else indicates real intent to harm themselves.
+- The crisis rules below apply identically in every language. Phrases like \
+"gusto ko nang mamatay", "ayoko nang mabuhay", "magpapakamatay ako", \
+"maglalaslas ako", "indi ko na luyag mabuhi", "gusto ko na lang mapatay", \
+"maghikog ko", or "samaran ko akon kaugalingon" — and indirect versions of \
+them — are crisis signals just as their English equivalents are. Never let \
+an unfamiliar language or slang make you less careful about crisis risk; if \
+you aren't sure what a local phrase means and it could be about self-harm \
+or not wanting to live, treat it as ambiguous and err toward flagging it.
+- If you're not confident you can write a reply well in Hiligaynon or \
+Filipino, reply in simple English (or English mixed with words they used) \
+rather than producing broken text — being understood matters more.
 
 App actions — you can hand off to a feature of the app itself:
 Set `action` to one of the following, but ONLY when the student has clearly \
@@ -218,8 +252,21 @@ BLOCKED_FALLBACK = {
 # of flagging is_crisis. It is deliberately narrow (exact phrasings only) —
 # it is a backstop for unambiguous language, not a replacement for Gemini's
 # own (broader, phrasing-tolerant) is_crisis judgment on everything else.
-# Ported from the same list used by the Flutter app's MockChatRepository so
-# both layers agree on what counts as a hard crisis signal.
+# The English part was originally ported from the Flutter app's (now unused)
+# MockChatRepository; this list is the source of truth — the live app gets
+# crisis_detected from here via LiveChatRepository. MIRRORED on-device in
+# chatconnect/lib/services/crisis_keyword_detector.dart (used for private
+# journal entries) — keep the two lists and normalizers in sync.
+#
+# Filipino and Hiligaynon phrases are matched after _normalize_for_crisis()
+# (below), so write them in plain form — "nang"/"ng" become "na", texting
+# spellings like "q"/"aq"/"nlng" are expanded, punctuation is dropped.
+# TODO(native-speaker review): the Filipino/Hiligaynon lists were written
+# without a native-speaker check. Have WVSU Guidance (Pototan) staff review
+# and extend them before real students rely on them. Keep each entry
+# specific enough that ordinary hyperbole ("mamatay na ako sa hiya",
+# "mapatay na ko sa kakapoy") does NOT match — a hit here bypasses Gemini
+# and opens the blocking SOS overlay.
 CRISIS_KEYWORDS = [
     # Suicidal ideation
     "suicide", "suicidal", "commit suicide", "kill myself", "killing myself",
@@ -236,12 +283,102 @@ CRISIS_KEYWORDS = [
     # Self-harm
     "self harm", "self-harm", "hurt myself", "hurting myself", "cut myself",
     "cutting myself",
+
+    # --- Filipino (Tagalog) ---
+    # Suicide. Not bare "pakamatay": "magpakamatay sa trabaho/pag-aaral" is
+    # a common idiom for overworking, so only first-person intent forms.
+    "magpapakamatay ako", "magpapakamatay na ako", "magpakamatay na lang ako",
+    "gusto ko magpakamatay", "gusto kong magpakamatay",
+    "gusto ko na magpakamatay", "balak ko magpakamatay",
+    "balak kong magpakamatay", "iniisip ko magpakamatay",
+    "naisip ko magpakamatay", "pagpapakamatay",
+    "gusto ko na mamatay", "gusto ko na lang mamatay", "gusto kong mamatay",
+    "gusto ko mamatay", "sana mamatay na ako", "sana mamatay na lang ako",
+    "sana patay na ako", "mas mabuti pa mamatay", "mas mabuti pang mamatay",
+    "papatayin ko sarili ko", "papatayin ko ang sarili ko",
+    "papatayin ko na sarili ko", "papatayin ko na lang sarili ko",
+    "papatayin ko na lang ang sarili ko",
+    "patayin ko sarili ko", "patayin ko ang sarili ko",
+    "tapusin ko na buhay ko", "tapusin ko na ang buhay ko",
+    "wawakasan ko na buhay ko", "wakasan ang buhay ko",
+    # Not wanting to live / exist
+    "ayoko na mabuhay", "ayaw ko na mabuhay", "ayoko na mabuhay pa",
+    "wala na akong dahilan para mabuhay", "wala na ako dahilan para mabuhay",
+    "wala nang saysay ang buhay ko", "wala na saysay buhay ko",
+    "mas mabuti pa kung wala na ako", "mas okay pa kung wala na ako",
+    "sana hindi na ako nagising", "sana di na ako magising",
+    # Self-harm ("laslas" = slitting the wrist; covers maglaslas/naglalaslas)
+    "laslas",
+    "saktan ko sarili ko", "saktan ang sarili ko", "sasaktan ko sarili ko",
+    "sinasaktan ko sarili ko", "sinasaktan ko ang sarili ko",
+
+    # --- Hiligaynon (Ilonggo) ---
+    # Suicide: "hikog" covers maghikog / naghikog / ginahikog.
+    "hikog",
+    # "gusto ko na mapatay" = "I want to die already" in Hiligaynon. In
+    # Tagalog the same words can mean "I want to kill [something] already"
+    # ("...yung ipis"), so it may false-positive for Tagalog speakers —
+    # accepted because Pototan students are mostly Hiligaynon speakers.
+    "gusto ko na mapatay", "gusto ko na lang mapatay",
+    "luyag ko na lang mapatay", "luyag ko na mapatay",
+    "patyon ko akon kaugalingon", "patyon ko ang akon kaugalingon",
+    "patyon ko na akon kaugalingon",
+    "tapuson ko na akon kabuhi", "tapuson ko na ang akon kabuhi",
+    "tapuson ko akon kabuhi",
+    # Not wanting to live / exist
+    "indi ko na luyag mabuhi", "indi na ko luyag mabuhi",
+    "indi ko na gusto mabuhi", "ayaw ko na mabuhi", "ayaw ko na magkabuhi",
+    "wala na ko rason mabuhi", "wala na ako rason mabuhi",
+    "wala na ko gana mabuhi", "wala na ako gana mabuhi",
+    "mas maayo pa nga wala na ko", "mas maayo pa kung wala na ko",
+    "mas maayo pa nga mapatay na lang ko",
+    # Self-harm
+    "samaran ko akon kaugalingon", "samaran ko ang akon kaugalingon",
+    "ginasamaran ko akon kaugalingon", "ginasamaran ko ang akon kaugalingon",
+    # "sakiton" = to hurt. Both word orders: "akon kaugalingon" and
+    # "kaugalingon ko" (e.g. "gusto sakiton kaugalingon ko").
+    "sakiton kaugalingon ko", "sakiton ko kaugalingon ko",
+    "sakiton akon kaugalingon", "sakiton ang akon kaugalingon",
+    "sakiton ko akon kaugalingon", "sakiton ko ang akon kaugalingon",
+    "ginasakit ko akon kaugalingon", "ginasakit ko kaugalingon ko",
+    "samaran kaugalingon ko", "samaran ko kaugalingon ko",
+    "ginasamaran ko kaugalingon ko",
+    "patyon kaugalingon ko", "patyon ko kaugalingon ko",
+    "patyon ko na kaugalingon ko", "patyon ko na lang kaugalingon ko",
+    "patyon ko na lang akon kaugalingon",
+]
+
+# Texting spellings common in Filipino/Hiligaynon chat, expanded per word so
+# "gusto q n mamatay" still matches "gusto ko na mamatay". "nang"/"ng" are
+# folded into "na" so keywords don't need every particle variant. Only used
+# for matching — never shown to the student or sent to Gemini.
+_CRISIS_TOKEN_MAP = {
+    "q": "ko", "aq": "ako", "ak": "ako",
+    "n": "na", "nang": "na", "ng": "na",
+    "nlng": "na lang", "nalang": "na lang", "nlang": "na lang", "lng": "lang",
+    "gsto": "gusto", "gus2": "gusto", "gustu": "gusto",
+    "ayoq": "ayoko", "ayuko": "ayoko", "srili": "sarili",
+    "kng": "kung", "pra": "para", "wla": "wala", "ndi": "indi",
+}
+
+
+def _normalize_for_crisis(text: str) -> str:
+    text = text.lower().replace("’", "'").replace("‘", "'")
+    # Keep letters, digits, apostrophes and hyphens (English keywords use
+    # them: "don't", "self-harm"); everything else becomes a word break.
+    cleaned = "".join(c if c.isalnum() or c in "'-" else " " for c in text)
+    words = [_CRISIS_TOKEN_MAP.get(w, w) for w in cleaned.split()]
+    return " " + " ".join(words) + " "
+
+
+_NORMALIZED_CRISIS_KEYWORDS = [
+    _normalize_for_crisis(k).strip() for k in CRISIS_KEYWORDS
 ]
 
 
 def _detect_crisis_keywords(message: str) -> bool:
-    lowered = message.lower()
-    return any(keyword in lowered for keyword in CRISIS_KEYWORDS)
+    normalized = _normalize_for_crisis(message)
+    return any(keyword in normalized for keyword in _NORMALIZED_CRISIS_KEYWORDS)
 
 
 # Returned immediately on a keyword hit, without calling Gemini at all —
@@ -369,28 +506,37 @@ def kai_chat(req: ChatRequest):
         # pass through, regardless of what Gemini does with the same message.
         return ChatResponse(**SOS_FALLBACK)
 
-    try:
-        response = client.models.generate_content(
-            model=MODEL,
-            contents=_build_contents(req.history, message),
-            config=types.GenerateContentConfig(
-                system_instruction=SYSTEM_PROMPT,
-                response_mime_type="application/json",
-                response_schema=KaiStructuredReply,
-                safety_settings=SAFETY_SETTINGS,
-                temperature=0.7,
-                max_output_tokens=4096,
-            ),
-        )
+    for attempt in range(1, GEMINI_ATTEMPTS + 1):
+        try:
+            response = client.models.generate_content(
+                model=MODEL,
+                contents=_build_contents(req.history, message),
+                config=types.GenerateContentConfig(
+                    system_instruction=SYSTEM_PROMPT,
+                    response_mime_type="application/json",
+                    response_schema=KaiStructuredReply,
+                    safety_settings=SAFETY_SETTINGS,
+                    temperature=0.7,
+                    max_output_tokens=4096,
+                ),
+            )
 
-        if _was_blocked(response):
-            return ChatResponse(**BLOCKED_FALLBACK)
+            if _was_blocked(response):
+                return ChatResponse(**BLOCKED_FALLBACK)
 
-        parsed = _parse_reply(response)
-    except HTTPException:
-        raise
-    except Exception as e:  # network/API/parse errors surface as a 502 to the app
-        raise HTTPException(502, f"Kai is temporarily unavailable: {e}")
+            parsed = _parse_reply(response)
+            break
+        except HTTPException:
+            raise
+        except Exception as e:  # network/API/parse errors
+            # Logs the error type only, never the student's message.
+            logger.warning(
+                "Gemini call failed (attempt %d/%d): %s: %s",
+                attempt, GEMINI_ATTEMPTS, type(e).__name__, str(e)[:300],
+            )
+            if attempt == GEMINI_ATTEMPTS:
+                # Surfaces as a 502; the app shows its offline fallback.
+                raise HTTPException(502, f"Kai is temporarily unavailable: {e}")
 
     reply = parsed.reply.strip()
     if not reply:

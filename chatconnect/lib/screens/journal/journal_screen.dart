@@ -1,11 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/journal_entry.dart';
+import '../../services/crisis_keyword_detector.dart';
 import '../../services/journal_service.dart';
+import '../chat/widgets/sos_overlay.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/apple_emoji.dart';
+import '../../widgets/clay.dart';
 import '../../widgets/glass_card.dart';
 import '../../widgets/gradient_background.dart';
 
@@ -59,13 +63,22 @@ class JournalScreen extends StatelessWidget {
     );
   }
 
-  void _openComposer(BuildContext context) {
-    showModalBottomSheet(
+  Future<void> _openComposer(BuildContext context) async {
+    final savedWithCrisisLanguage = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => const _JournalComposerSheet(),
     );
+    // Checked on-device only — the entry is not sent anywhere and no
+    // counselor alert is raised, so the journal stays private. The student
+    // just gets the same SOS contacts the chat shows.
+    if (savedWithCrisisLanguage == true && context.mounted) {
+      await SosOverlay.show(
+        context,
+        onConnectCounselor: () => context.go('/chat/session-counselor-1'),
+      );
+    }
   }
 }
 
@@ -101,13 +114,35 @@ class _JournalHeader extends StatelessWidget {
   }
 }
 
-class _JournalEntryCard extends StatelessWidget {
+/// A journal entry in the list. Entries with crisis language (the same
+/// on-device check that shows the SOS pop-up on save) start covered, so
+/// they aren't on display to anyone glancing at the phone or to the
+/// student every time they open the journal. The title is covered too.
+class _JournalEntryCard extends StatefulWidget {
   const _JournalEntryCard({required this.entry});
 
   final JournalEntry entry;
 
   @override
+  State<_JournalEntryCard> createState() => _JournalEntryCardState();
+}
+
+class _JournalEntryCardState extends State<_JournalEntryCard> {
+  late final bool _sensitive = CrisisKeywordDetector.hasCrisisLanguage(
+    '${widget.entry.title}\n${widget.entry.content}',
+  );
+  bool _revealed = false;
+
+  JournalEntry get entry => widget.entry;
+
+  void _getSupport() => SosOverlay.show(
+    context,
+    onConnectCounselor: () => context.go('/chat/session-counselor-1'),
+  );
+
+  @override
   Widget build(BuildContext context) {
+    if (_sensitive && !_revealed) return _buildHidden(context);
     final textTheme = Theme.of(context).textTheme;
     return GlassCard(
       child: Column(
@@ -142,6 +177,127 @@ class _JournalEntryCard extends StatelessWidget {
             style: textTheme.bodyMedium?.copyWith(
               color: AppColors.onSurfaceVariant,
             ),
+          ),
+          if (_sensitive) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                TextButton.icon(
+                  onPressed: () => setState(() => _revealed = false),
+                  icon: const Icon(PhosphorIconsBold.eyeSlash, size: 16),
+                  label: const Text('Hide again'),
+                ),
+                const Spacer(),
+                TextButton.icon(
+                  onPressed: _getSupport,
+                  icon: const Icon(PhosphorIconsFill.heart, size: 16),
+                  label: const Text('Get support'),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHidden(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    Widget bar(double widthFactor) => FractionallySizedBox(
+      widthFactor: widthFactor,
+      child: Container(
+        height: 10,
+        margin: const EdgeInsets.only(bottom: 8),
+        decoration: BoxDecoration(
+          color: AppColors.surfaceContainerHigh,
+          borderRadius: BorderRadius.circular(999),
+        ),
+      ),
+    );
+    return GlassCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const ClayIconBadge(
+                icon: PhosphorIconsFill.lock,
+                color: AppColors.clayLavender,
+                iconColor: AppColors.clayLavenderInk,
+                size: 32,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Hidden entry',
+                  style: textTheme.bodyLarge?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.onSurface,
+                  ),
+                ),
+              ),
+              Text(
+                _formatDate(entry.createdAt),
+                style: textTheme.labelMedium?.copyWith(
+                  color: AppColors.outline,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          // Soft placeholder lines where the text would be.
+          bar(1),
+          bar(0.85),
+          bar(0.55),
+          const SizedBox(height: 4),
+          Text(
+            'This entry is hidden for your privacy.',
+            style: textTheme.bodyMedium?.copyWith(fontSize: 13),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => setState(() => _revealed = true),
+                  icon: const Icon(PhosphorIconsBold.eye, size: 16),
+                  label: const Text('Tap to show'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Clay(
+                  color: AppColors.clayRose,
+                  borderRadius: 20,
+                  depth: 0.5,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(20),
+                    onTap: _getSupport,
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 13),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            PhosphorIconsFill.heart,
+                            size: 16,
+                            color: AppColors.clayRoseInk,
+                          ),
+                          SizedBox(width: 6),
+                          Text(
+                            'Get support',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.clayRoseInk,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -187,7 +343,9 @@ class _JournalComposerSheetState extends State<_JournalComposerSheet> {
       content: content,
       moodEmoji: _selectedMood,
     );
-    Navigator.of(context).pop();
+    Navigator.of(
+      context,
+    ).pop(CrisisKeywordDetector.hasCrisisLanguage('$title\n$content'));
   }
 
   @override
@@ -218,9 +376,15 @@ class _JournalComposerSheetState extends State<_JournalComposerSheet> {
             const SizedBox(height: 12),
             TextField(
               controller: _contentController,
-              maxLines: 4,
+              minLines: 4,
+              maxLines: 8,
+              keyboardType: TextInputType.multiline,
+              textCapitalization: TextCapitalization.sentences,
               decoration: const InputDecoration(
-                hintText: "What's on your mind?",
+                hintText:
+                    "What's on your mind? Write in English, Filipino, "
+                    'Hiligaynon — or mix them, any way that feels natural.',
+                hintMaxLines: 3,
               ),
             ),
             const SizedBox(height: 16),

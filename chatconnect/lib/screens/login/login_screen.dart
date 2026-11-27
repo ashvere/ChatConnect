@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:provider/provider.dart';
 
@@ -7,6 +8,7 @@ import '../../widgets/glass_card.dart';
 import '../../widgets/gradient_background.dart';
 import '../../services/auth_service.dart';
 import '../../services/backend_config.dart';
+import '../../widgets/resend_confirmation_button.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -22,6 +24,9 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _submitting = false;
   String? _error;
 
+  /// Set when sign-in failed because this email isn't confirmed yet.
+  String? _unconfirmedEmail;
+
   @override
   void dispose() {
     _identifierController.dispose();
@@ -33,12 +38,18 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() {
       _submitting = true;
       _error = null;
+      _unconfirmedEmail = null;
     });
     try {
       await context.read<AuthService>().signIn(
         identifier: _identifierController.text,
         password: _passwordController.text,
       );
+    } on EmailNotConfirmedException catch (e) {
+      setState(() {
+        _error = e.toString();
+        _unconfirmedEmail = e.email;
+      });
     } catch (e) {
       setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
     } finally {
@@ -87,7 +98,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                 PhosphorIconsRegular.user,
                                 color: AppColors.onSurfaceVariant,
                               ),
-                              hintText: 'Student ID or Email',
+                              hintText: 'WVSU Email',
                             ),
                           ),
                           const SizedBox(height: 16),
@@ -119,6 +130,11 @@ class _LoginScreenState extends State<LoginScreen> {
                               _error!,
                               style: const TextStyle(color: AppColors.error),
                             ),
+                            if (_unconfirmedEmail != null)
+                              ResendConfirmationButton(
+                                key: ValueKey(_unconfirmedEmail),
+                                email: _unconfirmedEmail!,
+                              ),
                           ],
                           const SizedBox(height: 8),
                           Row(
@@ -172,7 +188,15 @@ class _LoginScreenState extends State<LoginScreen> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 16),
+                    TextButton(
+                      onPressed: () => context.go('/signup'),
+                      child: const Text(
+                        "New here? Create an account",
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
                     TextButton.icon(
                       onPressed: () {},
                       icon: const Text('💬'),
@@ -190,10 +214,14 @@ class _LoginScreenState extends State<LoginScreen> {
                     ],
                     const SizedBox(height: 16),
                     Text(
-                      'By logging in, you agree to our Privacy Policy and '
-                      'Terms of Care.',
+                      'By logging in, you agree to our Terms of Care, '
+                      'including the privacy notice.',
                       textAlign: TextAlign.center,
                       style: textTheme.labelMedium,
+                    ),
+                    TextButton(
+                      onPressed: () => context.push('/terms?review=1'),
+                      child: const Text('Read the Terms of Care'),
                     ),
                   ],
                 ),
