@@ -26,8 +26,8 @@ class TermsSection {
 class TermsOfCare {
   TermsOfCare._();
 
-  static const version = '2026-11-26';
-  static const effectiveDate = 'November 26, 2026';
+  static const version = '2026-11-27';
+  static const effectiveDate = 'November 27, 2026';
 
   static final sections = <TermsSection>[
     const TermsSection(
@@ -111,7 +111,54 @@ class TermsOfCare {
       ],
     ),
     const TermsSection(
-      title: '7. Your privacy rights',
+      title: '7. Confidentiality',
+      paragraphs: [
+        'What you share with the WVSU Guidance Office through ChatConnect is '
+            'kept confidential within the Guidance Office. It is not shared '
+            'with your teachers, classmates or family without your consent, '
+            'except when there is a serious risk of harm to you or to others, '
+            'or when the law requires it.',
+        'Counselors cannot see your mood check-ins or your conversations '
+            'with Kai. The only part of a Kai conversation they see is the '
+            'short excerpt included in a crisis alert (see section 4).',
+        'Your journal entries stay on your phone and are not sent to the '
+            'Guidance Office or anyone else.',
+        'Other students cannot see any of your information. The database '
+            'only lets each student read their own records.',
+      ],
+    ),
+    const TermsSection(
+      title: '8. Keeping your account secure',
+      paragraphs: [
+        'Your account is protected by your password. We take reasonable '
+            'steps to protect your information, but no app or online '
+            'service can be made completely secure.',
+        'You can help keep your account safe:',
+        '• Use a strong password that you do not use anywhere else.',
+        '• Never share your password, not even with friends. The Guidance '
+            'Office will never ask for it.',
+        '• Lock your phone, and log out (Profile → Log Out) when you use '
+            'a shared or borrowed device.',
+        'If you think someone else has used your account, or you see '
+            'messages, appointments or details you did not make, contact the '
+            'WVSU Guidance Office right away so they can help you secure '
+            'your account.',
+      ],
+    ),
+    const TermsSection(
+      title: '9. If a data breach happens',
+      paragraphs: [
+        'If your personal information is ever accessed by someone who should '
+            'not have it, for example because of a hacking incident, WVSU '
+            'will notify you and the National Privacy Commission as required '
+            'by the Data Privacy Act of 2012 and the Commission\'s rules.',
+        'The notice will tell you what happened, what information was '
+            'affected, what is being done about it, and what you can do to '
+            'protect yourself.',
+      ],
+    ),
+    const TermsSection(
+      title: '10. Your privacy rights',
       paragraphs: [
         'Your personal information is handled in line with the Data '
             'Privacy Act of 2012 (Republic Act No. 10173). You have the '
@@ -123,7 +170,7 @@ class TermsOfCare {
       ],
     ),
     const TermsSection(
-      title: '8. Using ChatConnect respectfully',
+      title: '11. Using ChatConnect respectfully',
       paragraphs: [
         'Keep your password private and do not let anyone else use your '
             'account. Be respectful to counselors and do not use the app to '
@@ -132,7 +179,7 @@ class TermsOfCare {
       ],
     ),
     const TermsSection(
-      title: '9. Changes to these terms',
+      title: '12. Changes to these terms',
       paragraphs: [
         'If these terms change, the app will show them to you again and ask '
             'you to agree before you continue. You can read them at any '

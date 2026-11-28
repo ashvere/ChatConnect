@@ -60,9 +60,17 @@ begin
   select u.id, u.email from auth.users u
    where not exists (select 1 from public.profiles p where p.id = u.id);
 
-  update public.profiles
-     set role = 'counselor', full_name = 'Ms. Aurine'
-   where lower(email) = lower(counselor_email);
+  -- Match on the auth account's id, not profiles.email: an older or edited
+  -- profile row can have a blank or stale email. Copy the email across too.
+  update public.profiles p
+     set role = 'counselor', full_name = 'Ms. Aurine', email = lower(u.email)
+    from auth.users u
+   where p.id = u.id
+     and lower(u.email) = lower(counselor_email);
+
+  if not found then
+    raise exception 'No login found for %: check counselor_email', counselor_email;
+  end if;
 
   perform public.set_staff_id(counselor_email, staff_school_id);
 end $$;
