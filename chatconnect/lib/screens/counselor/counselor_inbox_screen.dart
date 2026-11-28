@@ -27,12 +27,12 @@ class CounselorInboxScreen extends StatefulWidget {
 }
 
 /// Which appointments the list shows.
-enum _ApptFilter { toDo, accepted, declined }
+enum _ApptFilter { pending, accepted, rejected }
 
 class _CounselorInboxScreenState extends State<CounselorInboxScreen> {
   bool _showAlerts = true;
   bool _showClosed = false;
-  _ApptFilter _apptFilter = _ApptFilter.toDo;
+  _ApptFilter _apptFilter = _ApptFilter.pending;
 
   @override
   Widget build(BuildContext context) {
@@ -49,38 +49,28 @@ class _CounselorInboxScreenState extends State<CounselorInboxScreen> {
       return rank != 0 ? rank : b.createdAt.compareTo(a.createdAt);
     });
 
-    // "To do": requests still waiting for a decision, plus confirmed sessions
-    // that haven't finished yet (so the Meet link stays at hand).
-    // "Accepted": every confirmed session, upcoming and past.
-    // "Declined": every declined request.
+    // Three separate lists: Pending (waiting for a decision), Accepted
+    // (confirmed, upcoming and past) and Rejected (declined).
     final now = DateTime.now();
     bool isUpcoming(Appointment a) =>
         a.preferredDate.add(const Duration(minutes: 45)).isAfter(now);
+    final pending = service.appointments
+        .where((a) => a.status == AppointmentStatus.pending)
+        .toList();
     final accepted = service.appointments
         .where((a) => a.status == AppointmentStatus.confirmed)
         .toList();
-    final declined = service.appointments
+    final rejected = service.appointments
         .where((a) => a.status == AppointmentStatus.declined)
         .toList();
-    final toDo = service.appointments
-        .where(
-          (a) =>
-              a.status == AppointmentStatus.pending ||
-              (a.status == AppointmentStatus.confirmed && isUpcoming(a)),
-        )
-        .toList();
     final appointments = switch (_apptFilter) {
-      _ApptFilter.toDo => toDo,
+      _ApptFilter.pending => pending,
       _ApptFilter.accepted => accepted,
-      _ApptFilter.declined => declined,
+      _ApptFilter.rejected => rejected,
     };
-    if (_apptFilter == _ApptFilter.toDo) {
-      // Pending before confirmed, crisis-type requests first, then soonest
-      // preferred date.
+    if (_apptFilter == _ApptFilter.pending) {
+      // Crisis-type requests first, then soonest preferred date.
       appointments.sort((a, b) {
-        final ap = a.status == AppointmentStatus.pending ? 0 : 1;
-        final bp = b.status == AppointmentStatus.pending ? 0 : 1;
-        if (ap != bp) return ap - bp;
         final ac = a.type == AppointmentType.crisis ? 0 : 1;
         final bc = b.type == AppointmentType.crisis ? 0 : 1;
         if (ac != bc) return ac - bc;
@@ -196,10 +186,11 @@ class _CounselorInboxScreenState extends State<CounselorInboxScreen> {
                     runSpacing: 8,
                     children: [
                       GlassChip(
-                        label: 'To do (${toDo.length})',
-                        selected: _apptFilter == _ApptFilter.toDo,
+                        label: 'Pending (${pending.length})',
+                        icon: PhosphorIconsFill.hourglassMedium,
+                        selected: _apptFilter == _ApptFilter.pending,
                         onTap: () =>
-                            setState(() => _apptFilter = _ApptFilter.toDo),
+                            setState(() => _apptFilter = _ApptFilter.pending),
                       ),
                       GlassChip(
                         label: 'Accepted (${accepted.length})',
@@ -210,11 +201,11 @@ class _CounselorInboxScreenState extends State<CounselorInboxScreen> {
                         ),
                       ),
                       GlassChip(
-                        label: 'Declined (${declined.length})',
+                        label: 'Rejected (${rejected.length})',
                         icon: PhosphorIconsFill.xCircle,
-                        selected: _apptFilter == _ApptFilter.declined,
+                        selected: _apptFilter == _ApptFilter.rejected,
                         onTap: () => setState(
-                          () => _apptFilter = _ApptFilter.declined,
+                          () => _apptFilter = _ApptFilter.rejected,
                         ),
                       ),
                     ],
@@ -230,13 +221,25 @@ class _CounselorInboxScreenState extends State<CounselorInboxScreen> {
                     child: _AlertCard(alert: a),
                   ),
               ] else ...[
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Text(
+                    switch (_apptFilter) {
+                      _ApptFilter.pending => 'Pending requests',
+                      _ApptFilter.accepted => 'Accepted appointments',
+                      _ApptFilter.rejected => 'Rejected requests',
+                    },
+                    style: textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
                 if (appointments.isEmpty)
                   _EmptyCard(
                     text: switch (_apptFilter) {
-                      _ApptFilter.toDo =>
-                        'No pending requests or upcoming sessions.',
+                      _ApptFilter.pending => 'No pending requests.',
                       _ApptFilter.accepted => 'No accepted appointments yet.',
-                      _ApptFilter.declined => 'No declined appointments.',
+                      _ApptFilter.rejected => 'No rejected requests.',
                     },
                   ),
                 for (final a in appointments)
@@ -647,7 +650,7 @@ class _AppointmentCard extends StatelessWidget {
             _StatusPill(
               label: a.status == AppointmentStatus.confirmed
                   ? 'Confirmed'
-                  : 'Declined',
+                  : 'Rejected',
             ),
           ],
           if (a.counselorNote != null) ...[
