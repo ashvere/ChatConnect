@@ -17,6 +17,7 @@ import 'package:chatconnect/services/office_service.dart';
 import 'package:chatconnect/services/report_export.dart';
 import 'package:chatconnect/screens/counselor/alert_watcher.dart';
 import 'package:excel/excel.dart' as xl;
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 Future<(DemoStore, MockAuthService)> _counselor() async {
@@ -394,7 +395,32 @@ void main() {
         }
 
         await nav('Calendar');
-        expect(find.text('This week'), findsOneWidget);
+        final now = DateTime.now();
+        String month(DateTime d) => DateFormat('MMMM y').format(d);
+        expect(find.text(month(now)), findsOneWidget);
+        // The whole month is there, down to its last day.
+        final last = DateTime(now.year, now.month + 1, 0);
+        expect(find.text('${last.day}'), findsWidgets);
+        await tester.tap(find.byTooltip('Next month'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(
+          find.text(month(DateTime(now.year, now.month + 1))),
+          findsOneWidget,
+        );
+        for (var i = 0; i < 12; i++) {
+          await tester.tap(find.byTooltip('Previous month'));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+        }
+        await tester.tap(find.text('Today'));
+        await tester.pumpAndSettle();
+        expect(
+          find.text(DateFormat('EEEE, MMMM d').format(now)),
+          findsOneWidget,
+        );
+        // Today's pending crisis request can be handled from here.
+        expect(find.text('I need to talk to someone soon'), findsOneWidget);
         await nav('Reports');
         expect(find.text('Median time to first response'), findsOneWidget);
         expect(find.byType(MonthlyChart), findsOneWidget);
