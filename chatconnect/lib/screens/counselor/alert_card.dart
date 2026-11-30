@@ -11,7 +11,9 @@ import '../../services/counselor_service.dart';
 import '../../services/office_service.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/glass_card.dart';
+import 'alert_dialogs.dart';
 import 'counselor_widgets.dart';
+import 'sensitive_text.dart';
 import 'time_ago.dart';
 
 /// One crisis alert: who raised it, who is handling it, and its actions.
@@ -41,35 +43,80 @@ class CrisisAlertTile extends StatelessWidget {
     }
     await runCounselorAction(context, () async {
       final got = await service.claimAlert(alert.id, takeOver: takeOver);
-      if (!got) {
-        messenger.showSnackBar(
-          const SnackBar(
-            content: Text('Another counselor just took this alert.'),
-          ),
-        );
-      }
+      got
+          ? showDone(messenger, 'You are now handling this alert')
+          : _tellTaken(messenger);
     });
   }
 
-  Future<void> _update(
-    BuildContext context,
-    CrisisAlertStatus status, {
-    required String title,
-    required String confirmLabel,
-    String hint = 'Optional note for the record',
-  }) async {
+  static void _tellTaken(ScaffoldMessengerState messenger) =>
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Another counselor is handling this alert, so nothing was changed.',
+          ),
+        ),
+      );
+
+  Future<void> _message(BuildContext context, bool someoneElse) async {
+    if (someoneElse) {
+      final name = context.read<CounselorService>().personName(alert.handledBy);
+      final yes = await confirmDialog(
+        context,
+        title: 'Message anyway?',
+        text:
+            '$name is handling this student. Talk to them first so the student '
+            'is not contacted twice.',
+        confirmLabel: 'Open chat',
+      );
+      if (!yes || !context.mounted) return;
+    }
+    await openStudentChat(context, alert.studentId);
+  }
+
+  Future<void> _logContact(BuildContext context) async {
     final service = context.read<CounselorService>();
-    final note = await askNote(
-      context,
-      title: title,
-      confirmLabel: confirmLabel,
-      hint: hint,
-    );
+    final messenger = ScaffoldMessenger.of(context);
+    final log = await askContact(context);
+    if (log == null || !context.mounted) return;
+    await runCounselorAction(context, () async {
+      final ok = await service.updateAlert(
+        alert.id,
+        // An attempt that didn't get through is logged, but the student
+        // still has to be reached.
+        log.reached
+            ? CrisisAlertStatus.contacted
+            : alert.status == CrisisAlertStatus.newAlert
+            ? CrisisAlertStatus.acknowledged
+            : alert.status,
+        contact: log.method,
+        note: [
+          if (!log.reached) 'No answer.',
+          if (log.note.isNotEmpty) log.note,
+        ].join(' '),
+      );
+      ok
+          ? showDone(
+              messenger,
+              log.reached ? 'Contact logged' : 'Attempt logged',
+            )
+          : _tellTaken(messenger);
+    });
+  }
+
+  Future<void> _resolve(BuildContext context) async {
+    final service = context.read<CounselorService>();
+    final messenger = ScaffoldMessenger.of(context);
+    final note = await askResolution(context);
     if (note == null || !context.mounted) return;
-    await runCounselorAction(
-      context,
-      () => service.updateAlert(alert.id, status, note: note),
-    );
+    await runCounselorAction(context, () async {
+      final ok = await service.updateAlert(
+        alert.id,
+        CrisisAlertStatus.resolved,
+        resolutionNote: note,
+      );
+      ok ? showDone(messenger, 'Alert resolved') : _tellTaken(messenger);
+    });
   }
 
   @override
@@ -81,6 +128,7 @@ class CrisisAlertTile extends StatelessWidget {
     final student = service.student(alert.studentId);
     final owner = alert.handledBy;
     final mine = owner != null && owner == me;
+    final someoneElse = owner != null && !mine;
 
     return GlassCard(
       color: alert.isOpen
@@ -133,7 +181,7 @@ class CrisisAlertTile extends StatelessWidget {
                 color: Colors.white.withValues(alpha: 0.7),
                 borderRadius: BorderRadius.circular(16),
               ),
-              child: Text(
+              child: SensitiveText(
                 '"${alert.excerpt}"',
                 style: textTheme.bodyMedium?.copyWith(
                   fontStyle: FontStyle.italic,
@@ -153,10 +201,23 @@ class CrisisAlertTile extends StatelessWidget {
                     ? 'Nobody has taken this yet'
                     : mine
                     ? 'You are handling this'
-                    : 'Handled by ${service.personName(owner)}',
+                    : 'Claimed by ${service.personName(owner)}',
               ),
+              if (alert.contactMethod != null && alert.contactedAt != null)
+                CounselorStatusPill(
+                  label:
+                      'Last contact: ${alert.contactMethod!.label}, '
+                      '${DateFormat('MMM d, h:mm a').format(alert.contactedAt!)}',
+                ),
             ],
           ),
+          if (alert.resolutionNote != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Resolution: ${alert.resolutionNote}',
+              style: textTheme.bodyMedium,
+            ),
+          ],
           if (alert.counselorNote != null) ...[
             const SizedBox(height: 6),
             Text('Note: ${alert.counselorNote}', style: textTheme.bodyMedium),
@@ -177,32 +238,21 @@ class CrisisAlertTile extends StatelessWidget {
                 icon: PhosphorIconsFill.chatCircle,
                 label: 'Message',
                 primary: !(alert.isOpen && owner == null),
-                onTap: () => openStudentChat(context, alert.studentId),
+                onTap: () => _message(context, alert.isOpen && someoneElse),
               ),
-              if (alert.isOpen && alert.status != CrisisAlertStatus.contacted)
+              if (alert.isOpen && !someoneElse)
                 CounselorActionButton(
                   icon: PhosphorIconsFill.phoneCall,
                   label: 'Contacted',
-                  onTap: () => _update(
-                    context,
-                    CrisisAlertStatus.contacted,
-                    title: 'Student contacted',
-                    confirmLabel: 'Save',
-                    hint: 'How did you reach them? (optional)',
-                  ),
+                  onTap: () => _logContact(context),
                 ),
-              if (alert.isOpen)
+              if (alert.isOpen && !someoneElse)
                 CounselorActionButton(
                   icon: PhosphorIconsFill.checkCircle,
                   label: 'Resolve',
-                  onTap: () => _update(
-                    context,
-                    CrisisAlertStatus.resolved,
-                    title: 'Resolve alert',
-                    confirmLabel: 'Resolve',
-                  ),
+                  onTap: () => _resolve(context),
                 ),
-              if (alert.isOpen && owner != null && !mine)
+              if (alert.isOpen && someoneElse)
                 CounselorActionButton(
                   icon: PhosphorIconsBold.arrowsLeftRight,
                   label: 'Take over',
@@ -268,7 +318,13 @@ Future<void> showAlertHistory(BuildContext context, CrisisAlert alert) {
                           '${service.personName(e.actorId)}',
                         ),
                         subtitle: Text(
-                          [format.format(e.createdAt), ?e.note].join('\n'),
+                          [
+                            [
+                              format.format(e.createdAt),
+                              ?ContactMethod.fromDb(e.contactMethod)?.label,
+                            ].join(' · '),
+                            ?e.note,
+                          ].join('\n'),
                         ),
                       ),
                     ListTile(

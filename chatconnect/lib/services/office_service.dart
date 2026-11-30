@@ -29,6 +29,11 @@ class OfficeService extends ChangeNotifier {
   List<BlockedTime> blocks = [];
   List<UserProfile> counselors = [];
   Map<String, String> _assigned = {};
+  Map<String, CounselorStatus> _statuses = {};
+  List<StudentFlag> _flags = [];
+  Map<String, String> _years = {};
+  Map<String, Set<String>> _tags = {};
+  List<QuickReply> quickReplies = [];
 
   /// Tables whose live connection failed.
   final _failed = <String>{};
@@ -66,6 +71,11 @@ class OfficeService extends ChangeNotifier {
     blocks = [];
     counselors = [];
     _assigned = {};
+    _statuses = {};
+    _flags = [];
+    _years = {};
+    _tags = {};
+    quickReplies = [];
     _failed.clear();
     _lastLogKey = null;
     if (id != null) _subscribe();
@@ -114,6 +124,39 @@ class OfficeService extends ChangeNotifier {
           r['student_id'] as String: r['counselor_id'] as String,
       },
       key: const ['student_id'],
+    );
+    listen(
+      'counselor_status',
+      (rows) => _statuses = {
+        for (final r in rows)
+          r['counselor_id'] as String: CounselorStatus.fromRow(r),
+      },
+      key: const ['counselor_id'],
+    );
+    listen(
+      'student_flags',
+      (rows) => _flags = rows.map(StudentFlag.fromRow).toList(),
+    );
+    listen(
+      'student_office_info',
+      (rows) => _years = {
+        for (final r in rows)
+          r['student_id'] as String: r['year_level'] as String? ?? '',
+      },
+      key: const ['student_id'],
+    );
+    listen('appointment_tags', (rows) {
+      _tags = {};
+      for (final r in rows) {
+        (_tags[r['appointment_id'] as String] ??= {}).add(r['tag'] as String);
+      }
+    });
+    listen(
+      'quick_replies',
+      (rows) => quickReplies = rows
+          .where((r) => r['counselor_id'] == me)
+          .map(QuickReply.fromRow)
+          .toList(),
     );
     _loadCounselors();
   }
@@ -170,6 +213,78 @@ class OfficeService extends ChangeNotifier {
     );
     return inside ? null : 'This is outside your office hours.';
   }
+
+  // -------------------------------------------------- status and routing
+  CounselorStatus statusOf(String? id) =>
+      _statuses[id] ?? const CounselorStatus();
+  CounselorStatus get myStatus => statusOf(me);
+
+  Future<void> saveStatus({
+    Presence? presence,
+    (int?,)? maxStudents,
+    String? courses,
+  }) => _db.upsert('counselor_status', {
+    'counselor_id': _requireMe(),
+    // Only what changed, so one setting never overwrites another.
+    'status': ?presence?.name,
+    if (maxStudents != null) 'max_students': maxStudents.$1,
+    'courses': ?courses?.trim(),
+  }, onConflict: 'counselor_id');
+
+  Future<void> saveAutoAssign(String mode) async {
+    // updated_by is also who an automatic reply is sent as.
+    final changed = await _db.update(
+      'office_settings',
+      {'id': 1},
+      {'auto_assign': mode, 'updated_by': _requireMe()},
+    );
+    if (changed.isEmpty) throw Exception('Settings could not be saved.');
+  }
+
+  int studentCount(String counselorId) =>
+      _assigned.values.where((c) => c == counselorId).length;
+
+  // ------------------------------------------------- flags, year and tags
+  List<StudentFlag> flagsOf(String studentId) =>
+      _flags.where((f) => f.studentId == studentId).toList();
+
+  Future<void> addFlag(String studentId, String label) => _db.insert(
+    'student_flags',
+    {'student_id': studentId, 'label': label.trim(), 'added_by': _requireMe()},
+  );
+
+  Future<void> removeFlag(String id) => _db.delete('student_flags', {'id': id});
+
+  String yearOf(String studentId) => _years[studentId] ?? '';
+
+  Future<void> setYear(String studentId, String year) => _db.upsert(
+    'student_office_info',
+    {'student_id': studentId, 'year_level': year, 'updated_by': _requireMe()},
+    onConflict: 'student_id',
+  );
+
+  Set<String> tagsOf(String appointmentId) => _tags[appointmentId] ?? const {};
+
+  Future<void> toggleTag(String appointmentId, String tag) =>
+      tagsOf(appointmentId).contains(tag)
+      ? _db.delete('appointment_tags', {
+          'appointment_id': appointmentId,
+          'tag': tag,
+        })
+      : _db.insert('appointment_tags', {
+          'appointment_id': appointmentId,
+          'tag': tag,
+          'added_by': _requireMe(),
+        });
+
+  // --------------------------------------------------------- quick replies
+  Future<void> addQuickReply(String body) => _db.insert('quick_replies', {
+    'counselor_id': _requireMe(),
+    'body': body.trim(),
+  });
+
+  Future<void> removeQuickReply(String id) =>
+      _db.delete('quick_replies', {'id': id});
 
   // ------------------------------------------------------- out of office
   /// Added to every automatic reply, so students always get it.
@@ -301,11 +416,15 @@ class OfficeService extends ChangeNotifier {
         from,
         DateTime.now().add(const Duration(days: 1)),
       ),
+      // Sessions that took place in the period.
+      _db.selectRange('appointments', 'preferred_at', from, to),
     ]);
     return OfficeReport.from(
       appointments: results[0].map(Appointment.fromRow).toList(),
       alerts: results[1].map(CrisisAlert.fromRow).toList(),
       events: results[2].map(AlertEvent.fromRow).toList(),
+      sessions: results[3].map(Appointment.fromRow).toList(),
+      tagsOf: tagsOf,
       from: from,
       to: to,
     );

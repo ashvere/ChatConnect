@@ -4,12 +4,15 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:provider/provider.dart';
 
 import '../../services/auth_service.dart';
+import '../../models/office.dart';
 import '../../services/counselor_service.dart';
+import '../../services/office_service.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/clay.dart';
 import '../../widgets/gradient_background.dart';
 import '../../widgets/readable_width.dart';
 import 'alert_watcher.dart';
+import 'counselor_widgets.dart';
 
 /// Desktop layout for the Guidance Office web app: a sidebar on the left, the selected page on the right. On narrow windows the
 /// sidebar shrinks to icons only.
@@ -26,7 +29,9 @@ class CounselorShell extends StatelessWidget {
     final me = context.watch<AuthService>().currentUser;
     final wide = MediaQuery.sizeOf(context).width >= 900;
 
+    final office = context.watch<OfficeService>();
     return AlertWatcher(
+      onOpen: () => context.go('/counselor'),
       child: Scaffold(
         body: GradientBackground(
           child: SafeArea(
@@ -112,6 +117,50 @@ class CounselorShell extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(height: 12),
+                          PopupMenuButton<Presence>(
+                            tooltip: 'My status',
+                            onSelected: (p) => runCounselorAction(
+                              context,
+                              () => office.saveStatus(presence: p),
+                              done: 'You are now: ${p.label}',
+                            ),
+                            itemBuilder: (_) => [
+                              for (final p in Presence.values)
+                                PopupMenuItem(
+                                  value: p,
+                                  child: Row(
+                                    children: [
+                                      PresenceDot(p),
+                                      const SizedBox(width: 10),
+                                      Text(p.label),
+                                    ],
+                                  ),
+                                ),
+                            ],
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              child: Row(
+                                mainAxisSize: wide
+                                    ? MainAxisSize.max
+                                    : MainAxisSize.min,
+                                children: [
+                                  PresenceDot(office.myStatus.presence),
+                                  if (wide) ...[
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Text(
+                                        office.myStatus.presence.label,
+                                      ),
+                                    ),
+                                    const Icon(
+                                      PhosphorIconsBold.caretUpDown,
+                                      size: 14,
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ),
                           if (wide && me != null) ...[
                             Text(
                               me.fullName.isNotEmpty
@@ -274,4 +323,27 @@ class _NavItem extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Green, red or grey, with the status as its tooltip.
+class PresenceDot extends StatelessWidget {
+  const PresenceDot(this.presence, {super.key});
+
+  final Presence presence;
+
+  @override
+  Widget build(BuildContext context) => Icon(
+    switch (presence) {
+      Presence.online => PhosphorIconsFill.checkCircle,
+      Presence.dnd => PhosphorIconsFill.minusCircle,
+      Presence.offline => PhosphorIconsFill.moon,
+    },
+    size: 16,
+    semanticLabel: presence.label,
+    color: switch (presence) {
+      Presence.online => AppColors.verified,
+      Presence.dnd => AppColors.error,
+      Presence.offline => AppColors.outline,
+    },
+  );
 }

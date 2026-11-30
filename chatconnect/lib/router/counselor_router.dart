@@ -10,6 +10,7 @@ import '../screens/counselor/counselor_chats_screen.dart';
 import '../screens/counselor/counselor_inbox_screen.dart';
 import '../screens/counselor/counselor_login_screen.dart';
 import '../screens/counselor/counselor_shell.dart';
+import '../screens/counselor/marks_chat_read.dart';
 import '../screens/counselor/reports_screen.dart';
 import '../screens/counselor/settings_screen.dart';
 import '../screens/counselor/staff_id_screen.dart';
@@ -67,6 +68,8 @@ GoRouter buildCounselorRouter(AuthService authService) {
             builder: (context, state) => StudentProfileScreen(
               key: ValueKey(state.pathParameters['id']),
               studentId: state.pathParameters['id']!,
+              showAppointments:
+                  state.uri.queryParameters['tab'] == 'appointments',
             ),
           ),
           GoRoute(
@@ -95,30 +98,37 @@ GoRouter buildCounselorRouter(AuthService authService) {
                   'Opened chat',
                 );
               }
-              return ThreadChatScreen(
-                key: ValueKey(state.pathParameters['threadId']),
-                quickReplies: counselorQuickReplies,
-                headerAction: studentId == null
-                    ? null
-                    : IconButton(
-                        tooltip: 'Student profile',
-                        onPressed: () =>
-                            context.go('/counselor/students/$studentId'),
-                        icon: const Icon(
-                          PhosphorIconsFill.user,
-                          color: AppColors.primary,
+              return MarksChatRead(
+                threadId: state.pathParameters['threadId']!,
+                child: ThreadChatScreen(
+                  key: ValueKey(state.pathParameters['threadId']),
+                  quickReplies: [
+                    for (final q in context.watch<OfficeService>().quickReplies)
+                      q.body,
+                    ...counselorQuickReplies,
+                  ],
+                  headerAction: studentId == null
+                      ? null
+                      : IconButton(
+                          tooltip: 'Student profile',
+                          onPressed: () =>
+                              context.go('/counselor/students/$studentId'),
+                          icon: const Icon(
+                            PhosphorIconsFill.user,
+                            color: AppColors.primary,
+                          ),
                         ),
-                      ),
-                threadId: state.pathParameters['threadId'],
-                title: studentId == null
-                    ? 'Student'
-                    : service.studentName(studentId),
-                subtitle: [
-                  student?.studentId ?? '',
-                  student?.course ?? '',
-                ].where((s) => s.isNotEmpty).join(' · '),
-                viewerIsCounselor: true,
-                onBack: () => context.go('/counselor/chats'),
+                  threadId: state.pathParameters['threadId'],
+                  title: studentId == null
+                      ? 'Student'
+                      : service.studentName(studentId),
+                  subtitle: [
+                    student?.studentId ?? '',
+                    student?.course ?? '',
+                  ].where((s) => s.isNotEmpty).join(' · '),
+                  viewerIsCounselor: true,
+                  onBack: () => context.go('/counselor/chats'),
+                ),
               );
             },
           ),

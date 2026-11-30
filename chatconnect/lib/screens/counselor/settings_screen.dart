@@ -9,6 +9,7 @@ import '../../services/office_service.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/glass_card.dart';
 import 'counselor_widgets.dart';
+import 'settings_cards.dart';
 
 const _weekdays = [
   'Monday',
@@ -30,21 +31,31 @@ class CounselorSettingsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) => const CounselorPage(
     title: 'Settings',
-    subtitle: 'Notifications, availability and out-of-office',
+    subtitle: 'Status, alerts, privacy, availability and assignment',
     children: [
+      PresenceCard(),
+      SizedBox(height: 14),
       _NotificationsCard(),
+      SizedBox(height: 14),
+      PrivacyCard(),
       SizedBox(height: 14),
       _OutOfOfficeCard(),
       SizedBox(height: 14),
       _HoursCard(),
       SizedBox(height: 14),
       _BlocksCard(),
+      SizedBox(height: 14),
+      QuickRepliesCard(),
+      SizedBox(height: 14),
+      RoutingCard(),
     ],
   );
 }
 
-class _Card extends StatelessWidget {
-  const _Card({
+/// A titled settings block.
+class SettingsCard extends StatelessWidget {
+  const SettingsCard({
+    super.key,
     required this.title,
     required this.text,
     required this.children,
@@ -86,7 +97,7 @@ class _NotificationsCardState extends State<_NotificationsCard> {
   @override
   Widget build(BuildContext context) {
     final permission = AlertNotifier.permission;
-    return _Card(
+    return SettingsCard(
       title: 'Alert notifications',
       text:
           'A sound and a browser notification when a crisis alert '
@@ -196,7 +207,7 @@ class _OutOfOfficeCardState extends State<_OutOfOfficeCard> {
   @override
   Widget build(BuildContext context) {
     final until = _until;
-    return _Card(
+    return SettingsCard(
       title: 'Out-of-office reply',
       text:
           'For the whole office. Students get this reply when they message, '
@@ -305,7 +316,7 @@ class _HoursCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final office = context.watch<OfficeService>();
     final hours = office.myHours;
-    return _Card(
+    return SettingsCard(
       title: 'My office hours',
       text:
           'Used to warn you before you accept or move a session outside your '
@@ -474,7 +485,7 @@ class _BlocksCard extends StatelessWidget {
     final now = DateTime.now();
     final blocks = office.myBlocks.where((b) => b.end.isAfter(now)).toList();
     final format = DateFormat('MMM d, h:mm a');
-    return _Card(
+    return SettingsCard(
       title: 'Blocked times',
       text:
           'Leave, meetings or holidays. You are warned before booking over them.',

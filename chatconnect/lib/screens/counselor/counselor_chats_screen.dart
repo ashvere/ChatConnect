@@ -10,6 +10,7 @@ import '../../widgets/clay.dart';
 import '../../widgets/glass_card.dart';
 import '../../widgets/glass_chip.dart';
 import '../../widgets/gradient_background.dart';
+import 'sensitive_text.dart';
 import 'time_ago.dart';
 
 /// All student chat threads, newest activity first.
@@ -53,7 +54,8 @@ class _CounselorChatsScreenState extends State<CounselorChatsScreen> {
               const SizedBox(height: 4),
               Text(
                 service.threadsAwaitingReply > 0
-                    ? '${service.threadsAwaitingReply} waiting for a reply'
+                    ? '${service.unreadThreads} unread · '
+                          '${service.threadsAwaitingReply} waiting for a reply'
                     : 'All caught up',
                 style: textTheme.bodyMedium,
               ),
@@ -134,12 +136,11 @@ class _CounselorChatsScreenState extends State<CounselorChatsScreen> {
                                       fontWeight: FontWeight.w700,
                                     ),
                                   ),
-                                  Text(
+                                  SensitiveText(
                                     t.lastMessagePreview ?? 'No messages yet',
                                     maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
                                     style: textTheme.bodyMedium?.copyWith(
-                                      fontWeight: t.awaitingCounselor
+                                      fontWeight: t.unread
                                           ? FontWeight.w700
                                           : FontWeight.w500,
                                     ),
@@ -156,14 +157,29 @@ class _CounselorChatsScreenState extends State<CounselorChatsScreen> {
                                   style: textTheme.labelMedium,
                                 ),
                                 const SizedBox(height: 6),
-                                if (t.awaitingCounselor)
+                                if (t.unread)
                                   Container(
-                                    width: 10,
-                                    height: 10,
-                                    decoration: const BoxDecoration(
-                                      color: AppColors.tertiary,
-                                      shape: BoxShape.circle,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 2,
                                     ),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.tertiary,
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: const Text(
+                                      'Unread',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  )
+                                else if (t.awaitingCounselor)
+                                  Text(
+                                    'Waiting for a reply',
+                                    style: textTheme.labelMedium,
                                   ),
                               ],
                             ),

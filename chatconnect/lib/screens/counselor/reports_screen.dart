@@ -1,17 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/appointment.dart';
 import '../../models/crisis_alert.dart';
 import '../../services/office_report.dart';
+import '../../services/file_saver.dart';
 import '../../services/office_service.dart';
+import '../../services/report_export.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/glass_card.dart';
 import '../../widgets/glass_chip.dart';
 import 'counselor_widgets.dart';
+import 'report_charts.dart';
 
-/// Totals for the Guidance Office. No student names.
+/// Totals for the Guidance Office, as charts or a table. No student names.
 class ReportsScreen extends StatefulWidget {
   const ReportsScreen({super.key});
 
@@ -21,6 +25,10 @@ class ReportsScreen extends StatefulWidget {
 
 class _ReportsScreenState extends State<ReportsScreen> {
   int _months = 3;
+  bool _table = false;
+
+  /// Kept on screen, faded, while another period loads.
+  OfficeReport? _last;
   late Future<OfficeReport> _report;
 
   @override
@@ -39,13 +47,40 @@ class _ReportsScreenState extends State<ReportsScreen> {
     DateTime.now().add(const Duration(minutes: 1)),
   );
 
-  static String _wait(Duration? d) {
-    if (d == null) return 'No data';
-    if (d.inMinutes < 1) return 'Under 1 min';
-    if (d.inMinutes < 60) return '${d.inMinutes} min';
-    if (d.inHours < 24) return '${d.inHours} h ${d.inMinutes % 60} min';
-    return '${d.inDays} d ${d.inHours % 24} h';
+  static String _wait(Duration? d) => reportWait(d);
+
+  String get _period =>
+      '${DateFormat('MMMM y').format(_from)} – '
+      '${DateFormat('MMMM d, y').format(DateTime.now())}';
+
+  Future<void> _export(bool pdf) async {
+    final r = _last;
+    final messenger = ScaffoldMessenger.of(context);
+    if (r == null) return;
+    try {
+      final bytes = pdf ? await reportPdf(r, _period) : reportXlsx(r, _period);
+      final name =
+          'guidance-report-${DateFormat('yyyy-MM-dd').format(DateTime.now())}';
+      saveFile(
+        bytes,
+        pdf ? '$name.pdf' : '$name.xlsx',
+        pdf
+            ? 'application/pdf'
+            : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      );
+      showDone(messenger, 'Report downloaded');
+    } catch (e) {
+      debugPrint('Report export failed: $e');
+      messenger.showSnackBar(
+        const SnackBar(content: Text("Couldn't create the file. Try again.")),
+      );
+    }
   }
+
+  static String _sourceLabel(CrisisSource s) => switch (s) {
+    CrisisSource.keyword => 'Crisis keywords',
+    CrisisSource.ai => 'Flagged by Kai',
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -72,19 +107,31 @@ class _ReportsScreenState extends State<ReportsScreen> {
                   _load();
                 }),
               ),
+            GlassChip(
+              label: _table ? 'Show charts' : 'Show as table',
+              icon: _table
+                  ? PhosphorIconsFill.chartBar
+                  : PhosphorIconsFill.table,
+              onTap: () => setState(() => _table = !_table),
+            ),
+            GlassChip(
+              label: 'Download PDF',
+              icon: PhosphorIconsFill.filePdf,
+              onTap: () => _export(true),
+            ),
+            GlassChip(
+              label: 'Download Excel',
+              icon: PhosphorIconsFill.fileXls,
+              onTap: () => _export(false),
+            ),
           ],
         ),
         const SizedBox(height: 16),
         FutureBuilder<OfficeReport>(
           future: _report,
           builder: (context, snap) {
-            if (snap.connectionState != ConnectionState.done) {
-              return const Padding(
-                padding: EdgeInsets.all(40),
-                child: Center(child: CircularProgressIndicator()),
-              );
-            }
-            if (snap.hasError) {
+            final loading = snap.connectionState != ConnectionState.done;
+            if (!loading && snap.hasError) {
               return GlassCard(
                 child: Row(
                   children: [
@@ -97,56 +144,124 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 ),
               );
             }
-            final r = snap.data!;
-            return Column(
-              children: [
-                _Section(
-                  title: 'Crisis alerts',
-                  children: [
-                    _Line('Total', '${r.alertsTotal}'),
-                    _Line(
-                      'Median time to first response',
-                      _wait(r.medianResponse),
-                    ),
-                    _Line('Nobody has responded yet', '${r.alertsUnanswered}'),
-                    for (final s in CrisisSource.values)
-                      _Line(switch (s) {
-                        CrisisSource.keyword => 'From crisis keywords',
-                        CrisisSource.ai => 'Flagged by Kai',
-                      }, '${r.alertsBySource[s]}'),
-                  ],
-                ),
-                _Section(
-                  title: 'Appointment requests',
-                  children: [
-                    _Line('Total', '${r.appointmentsTotal}'),
-                    for (final t in AppointmentType.values)
-                      _Line(t.label, '${r.byType[t]}'),
-                    const Divider(height: 24),
-                    for (final s in AppointmentStatus.values)
-                      _Line(s.label, '${r.byStatus[s]}'),
-                    const Divider(height: 24),
-                    for (final o in AppointmentOutcome.values)
-                      _Line(o.label, '${r.byOutcome[o]}'),
-                  ],
-                ),
-                _Section(
-                  title: 'By month',
-                  children: [
-                    for (final e in r.byMonth.entries)
-                      _Line(
-                        DateFormat('MMMM y').format(e.key),
-                        '${e.value.$1} requests · ${e.value.$2} alerts',
-                      ),
-                  ],
-                ),
-              ],
+            if (!loading) _last = snap.data;
+            final r = _last;
+            if (r == null) {
+              return const Padding(
+                padding: EdgeInsets.all(40),
+                child: Center(child: CircularProgressIndicator()),
+              );
+            }
+            return Opacity(
+              opacity: loading ? 0.5 : 1,
+              child: _table ? _tableView(r) : _chartView(r),
             );
           },
         ),
       ],
     );
   }
+
+  Widget _chartView(OfficeReport r) {
+    final tiles = [
+      ReportTile(label: 'Sessions held', value: '${r.sessionsHeld}'),
+      ReportTile(
+        label: 'Appointment requests',
+        value: '${r.appointmentsTotal}',
+      ),
+      ReportTile(label: 'Crisis alerts', value: '${r.alertsTotal}'),
+      ReportTile(label: 'Crisis interventions', value: '${r.interventions}'),
+      ReportTile(
+        label: 'Median time to first response',
+        value: _wait(r.medianResponse),
+      ),
+      ReportTile(
+        label: 'Alerts nobody has responded to',
+        value: '${r.alertsUnanswered}',
+        warn: r.alertsUnanswered > 0,
+      ),
+    ];
+    Widget bars(
+      String title,
+      String unit,
+      Color color,
+      Map<String, int> data,
+    ) => _Section(
+      title: title,
+      children: [ReportBars(color: color, unit: unit, data: data)],
+    );
+    final charts = [
+      bars('Common issues', 'session', reportRequestColor, r.byIssue),
+      bars('Requests by type', 'request', reportRequestColor, {
+        for (final t in AppointmentType.values) t.label: r.byType[t]!,
+      }),
+      bars('Requests by status', 'request', reportRequestColor, {
+        for (final s in AppointmentStatus.values) s.label: r.byStatus[s]!,
+      }),
+      bars('How sessions went', 'session', reportRequestColor, {
+        for (final o in AppointmentOutcome.values) o.label: r.byOutcome[o]!,
+      }),
+      bars('Crisis alerts by source', 'alert', reportAlertColor, {
+        for (final s in CrisisSource.values)
+          _sourceLabel(s): r.alertsBySource[s]!,
+      }),
+    ];
+    return LayoutBuilder(
+      builder: (context, box) => Column(
+        children: [
+          _grid(tiles, box.maxWidth >= 620 ? 3 : 2, gap: 12),
+          const SizedBox(height: 14),
+          _Section(
+            title: 'Requests and alerts by month',
+            children: [MonthlyChart(data: r.byMonth)],
+          ),
+          const SizedBox(height: 14),
+          _grid(charts, box.maxWidth >= 760 ? 2 : 1, gap: 14),
+        ],
+      ),
+    );
+  }
+
+  /// Equal-height rows of [columns].
+  Widget _grid(List<Widget> items, int columns, {required double gap}) =>
+      Column(
+        children: [
+          for (var i = 0; i < items.length; i += columns)
+            Padding(
+              padding: EdgeInsets.only(top: i == 0 ? 0 : gap),
+              child: IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var c = 0; c < columns; c++) ...[
+                      if (c > 0) SizedBox(width: gap),
+                      Expanded(
+                        child: i + c < items.length
+                            ? items[i + c]
+                            : const SizedBox(),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+        ],
+      );
+
+  Widget _tableView(OfficeReport r) => Column(
+    children: [
+      for (final (title, rows) in reportSections(r)) ...[
+        _Section(
+          title: title,
+          children: [
+            if (rows.isEmpty) const Text('Nothing in this period.'),
+            for (final (a, b) in rows) _Line(a, b),
+          ],
+        ),
+        const SizedBox(height: 14),
+      ],
+    ],
+  );
 }
 
 class _Section extends StatelessWidget {
@@ -156,8 +271,8 @@ class _Section extends StatelessWidget {
   final List<Widget> children;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 14),
+  Widget build(BuildContext context) => SizedBox(
+    width: double.infinity,
     child: GlassCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

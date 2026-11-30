@@ -26,6 +26,24 @@ extension CrisisAlertStatusX on CrisisAlertStatus {
       : CrisisAlertStatus.values.byName(value);
 }
 
+enum ContactMethod {
+  call('call', 'Call'),
+  sms('sms', 'SMS'),
+  inPerson('in_person', 'In person'),
+  chat('chat', 'Chat');
+
+  const ContactMethod(this.dbValue, this.label);
+  final String dbValue;
+  final String label;
+
+  static ContactMethod? fromDb(Object? value) {
+    for (final m in values) {
+      if (m.dbValue == value) return m;
+    }
+    return null;
+  }
+}
+
 class CrisisAlert {
   const CrisisAlert({
     required this.id,
@@ -36,6 +54,9 @@ class CrisisAlert {
     this.excerpt,
     this.counselorNote,
     this.handledBy,
+    this.contactMethod,
+    this.contactedAt,
+    this.resolutionNote,
   });
 
   final String id;
@@ -51,6 +72,13 @@ class CrisisAlert {
   /// The counselor who took this alert, or null if nobody has yet.
   final String? handledBy;
 
+  /// The latest contact attempt, and when it was logged.
+  final ContactMethod? contactMethod;
+  final DateTime? contactedAt;
+
+  /// How it ended. Always there once resolved.
+  final String? resolutionNote;
+
   bool get isOpen => status != CrisisAlertStatus.resolved;
 
   factory CrisisAlert.fromRow(Map<String, dynamic> row) {
@@ -63,6 +91,11 @@ class CrisisAlert {
       excerpt: row['excerpt'] as String?,
       counselorNote: row['counselor_note'] as String?,
       handledBy: row['handled_by'] as String?,
+      contactMethod: ContactMethod.fromDb(row['contact_method']),
+      contactedAt: row['contacted_at'] == null
+          ? null
+          : DateTime.parse(row['contacted_at'] as String).toLocal(),
+      resolutionNote: row['resolution_note'] as String?,
     );
   }
 }

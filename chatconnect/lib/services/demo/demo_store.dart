@@ -48,6 +48,7 @@ class DemoStore extends ChangeNotifier {
   /// Keeps the report tables in step with the lists.
   void _mirror(CrisisAlert a) => tables.upsert('crisis_alerts', {
     'id': a.id,
+    'handled_by': a.handledBy,
     'student_id': a.studentId,
     'source': a.source.name,
     'status': a.status.dbValue,
@@ -113,15 +114,19 @@ class DemoStore extends ChangeNotifier {
     String? note, {
     String? me,
     bool takeOver = false,
+    ContactMethod? contact,
+    String? resolutionNote,
   }) {
     final i = alerts.indexWhere((a) => a.id == id);
     if (i == -1) return;
     final a = alerts[i];
+    final logged = resolutionNote ?? note;
     tables.add('crisis_alert_events', {
       'alert_id': id,
       'actor_id': me,
       'status': status.dbValue,
-      if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+      if (logged != null && logged.trim().isNotEmpty) 'note': logged.trim(),
+      if (contact != null) 'contact_method': contact.dbValue,
     });
     alerts[i] = CrisisAlert(
       id: a.id,
@@ -134,6 +139,9 @@ class DemoStore extends ChangeNotifier {
           ? note.trim()
           : a.counselorNote,
       handledBy: takeOver ? me : a.handledBy ?? me,
+      contactMethod: contact ?? a.contactMethod,
+      contactedAt: contact == null ? a.contactedAt : DateTime.now(),
+      resolutionNote: resolutionNote ?? a.resolutionNote,
     );
     _mirror(alerts[i]);
     _changed();
@@ -156,6 +164,8 @@ class DemoStore extends ChangeNotifier {
     String? calendarEventLink,
     String? calendarEventId,
     String? handledBy,
+    DateTime? start,
+    SessionMode? mode,
   }) {
     final i = appointments.indexWhere((a) => a.id == id);
     if (i == -1) return;
@@ -168,6 +178,8 @@ class DemoStore extends ChangeNotifier {
       calendarEventLink: calendarEventLink,
       calendarEventId: calendarEventId,
       handledBy: handledBy,
+      preferredDate: start,
+      mode: mode,
     );
     _mirrorAppointment(appointments[i]);
     _changed();
@@ -264,6 +276,21 @@ class DemoStore extends ChangeNotifier {
     }
   }
 
+  void markRead(String threadId) {
+    final i = threads.indexWhere((t) => t.id == threadId);
+    if (i == -1) return;
+    final t = threads[i];
+    threads[i] = CounselorThread(
+      id: t.id,
+      studentId: t.studentId,
+      lastMessageAt: t.lastMessageAt,
+      lastMessagePreview: t.lastMessagePreview,
+      lastSenderId: t.lastSenderId,
+      counselorReadAt: DateTime.now(),
+    );
+    _changed();
+  }
+
   /// The automatic out-of-office reply, at most once every 4 hours.
   void _autoReply(String threadId, DateTime at) {
     final rows = tables.rows('office_settings');
@@ -308,6 +335,7 @@ class DemoStore extends ChangeNotifier {
           lastMessageAt: now,
           lastMessagePreview: body.length > 140 ? body.substring(0, 140) : body,
           lastSenderId: senderId,
+          counselorReadAt: t.counselorReadAt,
         ),
       );
       if (senderId == t.studentId) _autoReply(threadId, now);
@@ -521,11 +549,25 @@ class DemoCounselorService extends CounselorService {
   Future<void> refreshRoster() async {}
 
   @override
-  Future<void> updateAlert(
+  Future<bool> updateAlert(
     String alertId,
     CrisisAlertStatus status, {
     String? note,
-  }) async => _store.updateAlert(alertId, status, note, me: _me);
+    ContactMethod? contact,
+    String? resolutionNote,
+  }) async {
+    final owner = alerts.firstWhere((a) => a.id == alertId).handledBy;
+    if (owner != null && owner != _me) return false;
+    _store.updateAlert(
+      alertId,
+      status,
+      note,
+      me: _me,
+      contact: contact,
+      resolutionNote: resolutionNote,
+    );
+    return true;
+  }
 
   @override
   Future<bool> claimAlert(String alertId, {bool takeOver = false}) async =>
@@ -545,6 +587,8 @@ class DemoCounselorService extends CounselorService {
     String? meetLink,
     String? calendarEventLink,
     String? calendarEventId,
+    DateTime? start,
+    SessionMode? mode,
   }) async => _store.decideAppointment(
     appointmentId,
     status,
@@ -553,6 +597,8 @@ class DemoCounselorService extends CounselorService {
     calendarEventLink: calendarEventLink,
     calendarEventId: calendarEventId,
     handledBy: _me,
+    start: start,
+    mode: mode,
   );
 
   @override
@@ -600,6 +646,9 @@ class DemoCounselorChatRepository implements CounselorChatRepository {
     if (me == null) throw Exception('Please log in again.');
     _store.send(threadId, me, body);
   }
+
+  @override
+  Future<void> markRead(String threadId) async => _store.markRead(threadId);
 }
 
 class DemoCrisisAlertReporter extends CrisisAlertReporter {

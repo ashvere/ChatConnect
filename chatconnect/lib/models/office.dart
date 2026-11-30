@@ -10,8 +10,11 @@ class OfficeSettings {
     this.outOfOffice = false,
     this.message = '',
     this.until,
+    this.autoAssign = 'off',
   });
 
+  /// 'off', 'balanced' or 'course'.
+  final String autoAssign;
   final bool outOfOffice;
   final String message;
   final DateTime? until;
@@ -25,6 +28,7 @@ class OfficeSettings {
     outOfOffice: r['out_of_office'] as bool? ?? false,
     message: r['ooo_message'] as String? ?? '',
     until: _dateOrNull(r['ooo_until']),
+    autoAssign: r['auto_assign'] as String? ?? 'off',
   );
 }
 
@@ -84,6 +88,7 @@ class AlertEvent {
     required this.createdAt,
     this.actorId,
     this.note,
+    this.contactMethod,
   });
 
   final String alertId;
@@ -92,12 +97,16 @@ class AlertEvent {
   final String? actorId;
   final String? note;
 
+  /// Set when this entry is a contact attempt: 'call', 'sms'…
+  final String? contactMethod;
+
   factory AlertEvent.fromRow(Map<String, dynamic> r) => AlertEvent(
     alertId: r['alert_id'] as String,
     status: r['status'] as String,
     createdAt: _date(r['created_at']),
     actorId: r['actor_id'] as String?,
     note: r['note'] as String?,
+    contactMethod: r['contact_method'] as String?,
   );
 }
 
@@ -141,4 +150,63 @@ class AccessLogEntry {
     action: r['action'] as String,
     createdAt: _date(r['created_at']),
   );
+}
+
+enum Presence {
+  online('Online'),
+  dnd('Do not disturb'),
+  offline('Offline');
+
+  const Presence(this.label);
+  final String label;
+}
+
+class CounselorStatus {
+  const CounselorStatus({
+    this.presence = Presence.online,
+    this.maxStudents,
+    this.courses = '',
+  });
+
+  final Presence presence;
+
+  /// Most students automatic assignment gives this counselor; null = any.
+  final int? maxStudents;
+
+  /// Comma-separated course keywords this counselor covers.
+  final String courses;
+
+  factory CounselorStatus.fromRow(Map<String, dynamic> r) => CounselorStatus(
+    presence: Presence.values.asNameMap()[r['status']] ?? Presence.online,
+    maxStudents: r['max_students'] as int?,
+    courses: r['courses'] as String? ?? '',
+  );
+}
+
+class StudentFlag {
+  const StudentFlag({
+    required this.id,
+    required this.studentId,
+    required this.label,
+  });
+
+  final String id;
+  final String studentId;
+  final String label;
+
+  factory StudentFlag.fromRow(Map<String, dynamic> r) => StudentFlag(
+    id: r['id'] as String,
+    studentId: r['student_id'] as String,
+    label: r['label'] as String,
+  );
+}
+
+class QuickReply {
+  const QuickReply({required this.id, required this.body});
+
+  final String id;
+  final String body;
+
+  factory QuickReply.fromRow(Map<String, dynamic> r) =>
+      QuickReply(id: r['id'] as String, body: r['body'] as String);
 }

@@ -14,6 +14,9 @@ abstract class CounselorChatRepository {
   Stream<List<ThreadMessage>> messages(String threadId);
 
   Future<void> send({required String threadId, required String body});
+
+  /// Clears a chat's unread mark.
+  Future<void> markRead(String threadId);
 }
 
 class SupabaseCounselorChatRepository implements CounselorChatRepository {
@@ -73,5 +76,10 @@ class SupabaseCounselorChatRepository implements CounselorChatRepository {
       'sender_id': userId,
       'body': body,
     });
+  }
+
+  @override
+  Future<void> markRead(String threadId) async {
+    await _client.rpc('mark_thread_read', params: {'p_thread': threadId});
   }
 }

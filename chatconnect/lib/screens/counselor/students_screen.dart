@@ -51,6 +51,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
                 s.studentId,
                 s.course,
                 s.email,
+                for (final f in office.flagsOf(s.id)) f.label,
               ].any((f) => f.toLowerCase().contains(q)));
     }).toList();
 
@@ -68,7 +69,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
         TextField(
           onChanged: (v) => setState(() => _query = v),
           decoration: const InputDecoration(
-            hintText: 'Search name, school ID, course or email',
+            hintText: 'Search name, school ID, course, email or flag',
             prefixIcon: Icon(PhosphorIconsBold.magnifyingGlass, size: 18),
           ),
         ),
@@ -118,6 +119,8 @@ class _StudentsScreenState extends State<StudentsScreen> {
                               [
                                 s.studentId,
                                 s.course,
+                                office.yearOf(s.id),
+                                for (final f in office.flagsOf(s.id)) f.label,
                               ].where((x) => x.isNotEmpty).join(' · '),
                               style: textTheme.bodyMedium,
                             ),

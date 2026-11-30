@@ -5,12 +5,19 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:chatconnect/main_counselor.dart';
 import 'package:chatconnect/models/appointment.dart';
 import 'package:chatconnect/models/crisis_alert.dart';
+import 'package:chatconnect/models/counselor_thread.dart';
 import 'package:chatconnect/models/office.dart';
 import 'package:chatconnect/models/user_profile.dart';
+import 'package:chatconnect/screens/counselor/report_charts.dart';
+import 'package:chatconnect/services/counselor_service.dart';
 import 'package:chatconnect/services/demo/demo_store.dart';
 import 'package:chatconnect/services/mock_auth_service.dart';
 import 'package:chatconnect/services/office_report.dart';
 import 'package:chatconnect/services/office_service.dart';
+import 'package:chatconnect/services/report_export.dart';
+import 'package:chatconnect/screens/counselor/alert_watcher.dart';
+import 'package:excel/excel.dart' as xl;
+import 'package:provider/provider.dart';
 
 Future<(DemoStore, MockAuthService)> _counselor() async {
   final store = DemoStore();
@@ -103,6 +110,210 @@ void main() {
     );
   });
 
+  test('a claimed alert is locked for other counselors', () async {
+    final (store, auth) = await _counselor();
+    final service = DemoCounselorService(store, auth);
+    final theirs = store.alerts.last; // Mr. Lim's
+    expect(
+      await service.updateAlert(
+        theirs.id,
+        CrisisAlertStatus.resolved,
+        resolutionNote: 'Called, safe now',
+      ),
+      isFalse,
+    );
+    expect(store.alerts.last.isOpen, isTrue);
+    await service.claimAlert(theirs.id, takeOver: true);
+    expect(
+      await service.updateAlert(
+        theirs.id,
+        CrisisAlertStatus.contacted,
+        contact: ContactMethod.call,
+      ),
+      isTrue,
+    );
+    expect(store.alerts.last.contactMethod, ContactMethod.call);
+    expect(store.alerts.last.contactedAt, isNotNull);
+  });
+
+  test('unread clears when a counselor opens the chat', () async {
+    final (store, _) = await _counselor();
+    final id = store.threadIdForStudent('demo-s2');
+    CounselorThread thread() => store.threads.firstWhere((t) => t.id == id);
+    expect(thread().unread, isTrue);
+    store.markRead(id);
+    expect(thread().unread, isFalse);
+    expect(thread().awaitingCounselor, isTrue);
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    store.send(id, 'demo-s2', 'Hello?');
+    expect(thread().unread, isTrue);
+  });
+
+  test('flags, year, tags, status and quick replies are saved', () async {
+    final (store, auth) = await _counselor();
+    final office = OfficeService(store.tables, auth);
+    await office.addFlag('demo-s1', 'Dean referred');
+    await office.setYear('demo-s1', '2nd year');
+    await office.toggleTag('appt-past-1', 'Anxiety');
+    await office.saveStatus(presence: Presence.dnd, maxStudents: (5,));
+    await office.saveStatus(presence: Presence.offline);
+    await office.addQuickReply('Good day!');
+    await office.saveAutoAssign('balanced');
+    await pumpEventQueue();
+    expect(office.flagsOf('demo-s1').single.label, 'Dean referred');
+    expect(office.yearOf('demo-s1'), '2nd year');
+    expect(office.tagsOf('appt-past-1'), {'Anxiety'});
+    expect(office.myStatus.presence, Presence.offline);
+    expect(office.myStatus.maxStudents, 5);
+    expect(office.quickReplies.single.body, 'Good day!');
+    expect(office.settings.autoAssign, 'balanced');
+    await office.toggleTag('appt-past-1', 'Anxiety');
+    await pumpEventQueue();
+    expect(office.tagsOf('appt-past-1'), isEmpty);
+  });
+
+  test('exports open, and hide small issue counts', () async {
+    final now = DateTime(2026, 11, 10);
+    final r = OfficeReport.from(
+      appointments: const [],
+      alerts: const [],
+      events: const [],
+      sessions: [
+        for (var i = 0; i < 6; i++)
+          Appointment(
+            id: '$i',
+            userId: 's',
+            type: AppointmentType.personal,
+            subject: 'x',
+            preferredDate: now,
+            createdAt: now,
+            status: AppointmentStatus.confirmed,
+            outcome: AppointmentOutcome.completed,
+          ),
+      ],
+      tagsOf: (id) => {'Anxiety', if (id == '0') 'Grief or loss'},
+      from: DateTime(2026, 11),
+      to: DateTime(2026, 12),
+    );
+    expect(r.sessionsHeld, 6);
+    expect(r.byIssue.keys.first, 'Anxiety');
+    final issues = reportSections(r).firstWhere((s) => s.$1 == 'Common issues');
+    expect(issues.$2, [('Anxiety', '6'), ('Grief or loss', 'Fewer than 5')]);
+    final pdf = await reportPdf(r, 'November 2026 – December 1, 2026');
+    expect(String.fromCharCodes(pdf.take(5)), '%PDF-');
+    final book = xl.Excel.decodeBytes(reportXlsx(r, 'November 2026'));
+    final text = book.tables.values.first.rows
+        .expand((r) => r)
+        .map((c) => '${c?.value}')
+        .join('|');
+    expect(text, contains('Sessions held|6'));
+  });
+
+  testWidgets('crisis card: blur, contact log and required resolution', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1400, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const CounselorApp());
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).at(0), 'a@b.c');
+    await tester.enterText(find.byType(TextField).at(1), 'demo');
+    await tester.tap(find.text('Sign In'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byType(TextField),
+      MockAuthService.demoStaffSchoolId,
+    );
+    await tester.tap(find.text('Verify'));
+    await tester.pumpAndSettle();
+
+    final excerpt = find.textContaining("I don't see the point");
+    Finder blurred() =>
+        find.ancestor(of: excerpt, matching: find.byType(ImageFiltered));
+    expect(blurred(), findsOneWidget);
+    await tester.tap(excerpt, warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(blurred(), findsNothing);
+    await tester.pump(const Duration(seconds: 31));
+    expect(blurred(), findsOneWidget);
+
+    // Mr. Lim's alert can't be resolved by this counselor.
+    expect(find.text('Claimed by Mr. Paolo Lim'), findsOneWidget);
+    expect(find.text('Resolve'), findsOneWidget);
+
+    await tester.tap(find.text("I'll handle this"));
+    await tester.pumpAndSettle();
+    expect(find.text('You are now handling this alert'), findsOneWidget);
+
+    await tester.tap(find.text('Contacted'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Call'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save contact'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Last contact: Call'), findsOneWidget);
+
+    await tester.tap(find.text('Resolve'));
+    await tester.pumpAndSettle();
+    ElevatedButton button() => tester.widget<ElevatedButton>(
+      find.widgetWithText(ElevatedButton, 'Resolve alert'),
+    );
+    await tester.enterText(find.byType(TextField), 'ok');
+    await tester.pump();
+    expect(button().onPressed, isNull);
+    await tester.enterText(find.byType(TextField), 'Called, currently safe');
+    await tester.pump();
+    await tester.tap(find.text('Resolve alert'));
+    await tester.pumpAndSettle();
+    expect(find.text('Alert resolved'), findsOneWidget);
+    expect(find.text('No open crisis alerts.'), findsNothing); // Mr. Lim's
+  });
+
+  testWidgets('a new alert pops up on any page and closes when claimed', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1000, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final (store, auth) = (await tester.runAsync(_counselor))!;
+    final service = DemoCounselorService(store, auth);
+    var opened = false;
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<CounselorService>.value(value: service),
+          ChangeNotifierProvider(
+            create: (_) => OfficeService(store.tables, auth),
+          ),
+        ],
+        child: MaterialApp(
+          home: AlertWatcher(
+            onOpen: () => opened = true,
+            child: const Scaffold(body: Text('Calendar')),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(seconds: 5));
+    expect(find.textContaining('New crisis alert from'), findsNothing);
+
+    store.addAlert('demo-s2', CrisisSource.keyword, 'secret words');
+    await tester.pump();
+    expect(find.text('New crisis alert from Juan Dela Cruz'), findsOneWidget);
+    expect(find.textContaining('secret words'), findsNothing);
+    await tester.tap(find.text('View'));
+    await tester.pump();
+    expect(opened, isTrue);
+
+    store.addAlert('demo-s3', CrisisSource.keyword, 'x');
+    await tester.pump();
+    expect(find.textContaining('New crisis alert from'), findsOneWidget);
+    await service.claimAlert(store.alerts.first.id);
+    await tester.pump();
+    expect(find.textContaining('New crisis alert from'), findsNothing);
+  });
+
   test('report counts and median response', () {
     final t = DateTime(2026, 11, 10, 9);
     CrisisAlert alert(String id, CrisisAlertStatus s) => CrisisAlert(
@@ -186,6 +397,17 @@ void main() {
         expect(find.text('This week'), findsOneWidget);
         await nav('Reports');
         expect(find.text('Median time to first response'), findsOneWidget);
+        expect(find.byType(MonthlyChart), findsOneWidget);
+        for (final period in ['This month', '12 months']) {
+          await tester.ensureVisible(find.text(period));
+          await tester.tap(find.text(period));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull, reason: period);
+        }
+        await tester.tap(find.text('Show as table'));
+        await tester.pumpAndSettle();
+        expect(find.byType(MonthlyChart), findsNothing);
+        expect(find.text('By month'), findsOneWidget);
         await nav('Settings');
         expect(find.text('Out-of-office reply'), findsOneWidget);
         await nav('Chats');
@@ -245,9 +467,9 @@ void main() {
     await tester.tap(find.textContaining('Appointments ('));
     await tester.pumpAndSettle();
     // The last one is two days ahead, so it's always still upcoming.
-    await tester.tap(find.text('Confirm').last);
+    await tester.tap(find.text('Accept').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Confirm & create Meet'));
+    await tester.tap(find.text('Accept session'));
     await tester.pumpAndSettle();
     await tester.tap(find.textContaining('Accepted ('));
     await tester.pumpAndSettle();

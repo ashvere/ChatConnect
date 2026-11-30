@@ -13,6 +13,9 @@ class OfficeReport {
     required this.alertsTotal,
     required this.alertsUnanswered,
     required this.medianResponse,
+    required this.sessionsHeld,
+    required this.interventions,
+    required this.byIssue,
   });
 
   final Map<AppointmentType, int> byType;
@@ -30,12 +33,23 @@ class OfficeReport {
   /// Median time from an alert to a counselor's first action on it.
   final Duration? medianResponse;
 
+  /// Sessions marked Completed or Follow-up needed.
+  final int sessionsHeld;
+
+  /// Alerts where a counselor contacted the student or resolved it.
+  final int interventions;
+
+  /// Issue tag → sessions with that tag, most common first.
+  final Map<String, int> byIssue;
+
   int get appointmentsTotal => byType.values.fold(0, (a, b) => a + b);
 
   factory OfficeReport.from({
     required List<Appointment> appointments,
     required List<CrisisAlert> alerts,
     required List<AlertEvent> events,
+    List<Appointment> sessions = const [],
+    Set<String> Function(String appointmentId)? tagsOf,
     required DateTime from,
     required DateTime to,
   }) {
@@ -88,7 +102,29 @@ class OfficeReport {
     }
     waits.sort();
     final mid = waits.length ~/ 2;
+    final held = sessions.where(
+      (a) =>
+          a.outcome == AppointmentOutcome.completed ||
+          a.outcome == AppointmentOutcome.followUp,
+    );
+    final issues = <String, int>{};
+    for (final a in sessions) {
+      for (final t in tagsOf?.call(a.id) ?? const <String>{}) {
+        issues[t] = (issues[t] ?? 0) + 1;
+      }
+    }
+    final sortedIssues = issues.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
     return OfficeReport(
+      sessionsHeld: held.length,
+      interventions: alerts
+          .where(
+            (a) =>
+                a.status == CrisisAlertStatus.contacted ||
+                a.status == CrisisAlertStatus.resolved,
+          )
+          .length,
+      byIssue: Map.fromEntries(sortedIssues),
       byType: byType,
       byStatus: byStatus,
       byOutcome: byOutcome,

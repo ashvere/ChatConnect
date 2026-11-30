@@ -5,11 +5,13 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../constants/counselor_lists.dart';
 import '../../models/appointment.dart';
 import '../../services/auth_service.dart';
 import '../../services/counselor_chat_repository.dart';
 import '../../services/counselor_service.dart';
 import '../../services/meet_scheduler.dart';
+import '../../services/office_service.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/clay.dart';
 import '../../widgets/glass_card.dart';
@@ -67,13 +69,34 @@ Future<String?> askNote(
   ).whenComplete(controller.dispose);
 }
 
+/// Green confirmation that an action went through.
+void showDone(ScaffoldMessengerState messenger, String text) => messenger
+  ..hideCurrentSnackBar()
+  ..showSnackBar(
+    SnackBar(
+      backgroundColor: AppColors.verified,
+      content: Row(
+        children: [
+          const Icon(PhosphorIconsFill.checkCircle, color: Colors.white),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(text, style: const TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    ),
+  );
+
+/// Runs [action], then shows [done] (if given), or that it failed.
 Future<void> runCounselorAction(
   BuildContext context,
-  Future<void> Function() action,
-) async {
+  Future<void> Function() action, {
+  String? done,
+}) async {
   final messenger = ScaffoldMessenger.of(context);
   try {
     await action();
+    if (done != null) showDone(messenger, done);
   } catch (_) {
     messenger.showSnackBar(
       const SnackBar(content: Text("Couldn't save that change. Try again.")),
@@ -210,6 +233,7 @@ class CounselorAppointmentCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     final service = context.watch<CounselorService>();
+    final office = context.watch<OfficeService>();
     final a = appointment;
     final isCrisis = a.type == AppointmentType.crisis;
     final when = DateFormat('EEE, MMM d · h:mm a').format(a.preferredDate);
@@ -304,6 +328,7 @@ class CounselorAppointmentCard extends StatelessWidget {
               runSpacing: 6,
               children: [
                 CounselorStatusPill(label: a.status.label),
+                if (a.mode != null) CounselorStatusPill(label: a.mode!.label),
                 if (a.outcome != null)
                   CounselorStatusPill(label: a.outcome!.label),
                 if (a.handledBy != null)
@@ -327,9 +352,14 @@ class CounselorAppointmentCard extends StatelessWidget {
               if (a.status == AppointmentStatus.pending) ...[
                 CounselorActionButton(
                   icon: PhosphorIconsBold.check,
-                  label: 'Confirm',
+                  label: 'Accept',
                   primary: true,
                   onTap: () => confirmAppointment(context, a),
+                ),
+                CounselorActionButton(
+                  icon: PhosphorIconsFill.calendarPlus,
+                  label: 'Reschedule',
+                  onTap: () => confirmAppointment(context, a, newTime: true),
                 ),
                 CounselorActionButton(
                   icon: PhosphorIconsBold.x,
@@ -349,6 +379,7 @@ class CounselorAppointmentCard extends StatelessWidget {
                         AppointmentStatus.declined,
                         note: note,
                       ),
+                      done: 'Request declined',
                     );
                   },
                 ),
@@ -379,6 +410,39 @@ class CounselorAppointmentCard extends StatelessWidget {
                 ),
             ],
           ),
+          if (confirmed) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text('Issues', style: textTheme.labelMedium),
+                for (final t in office.tagsOf(a.id))
+                  InputChip(
+                    label: Text(t, style: const TextStyle(fontSize: 12)),
+                    deleteButtonTooltipMessage: 'Remove',
+                    onDeleted: () => runCounselorAction(
+                      context,
+                      () => office.toggleTag(a.id, t),
+                    ),
+                  ),
+                PopupMenuButton<String>(
+                  tooltip: 'Add issue tag',
+                  icon: const Icon(PhosphorIconsBold.plus, size: 16),
+                  onSelected: (t) => runCounselorAction(
+                    context,
+                    () => office.toggleTag(a.id, t),
+                  ),
+                  itemBuilder: (_) => [
+                    for (final t in issueTags)
+                      if (!office.tagsOf(a.id).contains(t))
+                        PopupMenuItem(value: t, child: Text(t)),
+                  ],
+                ),
+              ],
+            ),
+          ],
           if (confirmed && started) ...[
             const SizedBox(height: 12),
             Wrap(
@@ -394,6 +458,7 @@ class CounselorAppointmentCard extends StatelessWidget {
                     onSelected: (_) => runCounselorAction(
                       context,
                       () => service.setOutcome(a.id, o),
+                      done: 'Marked as ${o.label}',
                     ),
                   ),
               ],

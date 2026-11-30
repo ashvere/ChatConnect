@@ -8,6 +8,7 @@ import '../../services/auth_service.dart';
 import '../../services/counselor_service.dart';
 import '../../services/meet_scheduler.dart';
 import '../../services/office_service.dart';
+import 'accept_dialog.dart';
 import 'counselor_widgets.dart';
 
 // Confirm, reschedule and cancel: each keeps the appointment and the
@@ -52,60 +53,87 @@ Future<bool> _checkTime(
   );
 }
 
-/// Creates the Google Meet (on the counselor's Google Calendar, student
-/// invited by email), then marks the appointment confirmed with the link.
-/// If the Meet can't be created, the appointment stays pending.
-Future<void> confirmAppointment(BuildContext context, Appointment a) async {
-  if (!await _checkTime(context, a.preferredDate, exceptId: a.id)) return;
+/// Accepts a request. For a video call, creates the Google Meet first (on
+/// the counselor's Google Calendar, student invited by email); if that
+/// fails the request stays pending. [newTime] asks for another time first.
+Future<void> confirmAppointment(
+  BuildContext context,
+  Appointment a, {
+  bool newTime = false,
+}) async {
+  var start = a.preferredDate;
+  if (newTime) {
+    final picked = await pickDateTime(context, initial: start);
+    if (picked == null || !context.mounted) return;
+    start = picked;
+  }
+  final choice = await askAccept(context, a, start);
+  if (choice == null || !context.mounted) return;
+  start = choice.start;
+  final moved = start != a.preferredDate;
+  if (moved && start.isBefore(DateTime.now())) {
+    _say(ScaffoldMessenger.of(context), 'Choose a time later than now.');
+    return;
+  }
+  if (!await _checkTime(context, start, exceptId: a.id)) return;
   if (!context.mounted) return;
-  final note = await askNote(
-    context,
-    title: 'Confirm appointment',
-    confirmLabel: 'Confirm & create Meet',
-    hint: 'Message to the student (optional)',
-  );
-  if (note == null || !context.mounted) return;
 
   final messenger = ScaffoldMessenger.of(context);
   final service = context.read<CounselorService>();
   final scheduler = context.read<MeetScheduler>();
   final student = service.student(a.userId);
+  final video = choice.mode == SessionMode.video;
 
-  final MeetBooking booking;
-  try {
-    booking = await scheduler.createMeeting(
-      title: 'ChatConnect counseling: ${a.subject}',
-      description: [
-        '${a.type.label} appointment with the WVSU Guidance Office.',
-        if (a.description != null && a.description!.isNotEmpty)
-          'Student\'s note: ${a.description}',
-        if (note.trim().isNotEmpty) 'Counselor\'s note: ${note.trim()}',
-      ].join('\n\n'),
-      start: a.preferredDate,
-      studentEmail: student?.email,
-    );
-  } catch (e) {
-    debugPrint('Google Meet creation failed: $e');
-    _say(
-      messenger,
-      "Couldn't create the Google Meet, so the appointment is still "
-      'pending. Check the Google sign-in pop-up and try again.',
-    );
-    return;
+  MeetBooking? booking;
+  if (video) {
+    try {
+      booking = await scheduler.createMeeting(
+        title: 'ChatConnect counseling: ${a.subject}',
+        description: [
+          '${a.type.label} appointment with the WVSU Guidance Office.',
+          if (a.description != null && a.description!.isNotEmpty)
+            'Student\'s note: ${a.description}',
+          if (choice.note.isNotEmpty) 'Counselor\'s note: ${choice.note}',
+        ].join('\n\n'),
+        start: start,
+        studentEmail: student?.email,
+      );
+    } catch (e) {
+      debugPrint('Google Meet creation failed: $e');
+      _say(
+        messenger,
+        "Couldn't create the Google Meet, so the appointment is still "
+        'pending. Check the Google sign-in pop-up and try again.',
+      );
+      return;
+    }
   }
+
+  // The student app shows this message with the session.
+  final note = [
+    if (choice.mode == SessionMode.inPerson)
+      'In-person session at the Guidance Office (no video link).',
+    if (choice.mode == SessionMode.chat)
+      'Chat session: message the Guidance Office in ChatConnect at this time '
+          '(no video link).',
+    if (moved) 'Moved to ${_when.format(start)}.',
+    if (choice.note.isNotEmpty) choice.note,
+  ].join(' ');
 
   try {
     await service.decideAppointment(
       a.id,
       AppointmentStatus.confirmed,
       note: note,
-      meetLink: booking.meetLink,
-      calendarEventLink: booking.calendarEventLink,
-      calendarEventId: booking.eventId,
+      meetLink: booking?.meetLink,
+      calendarEventLink: booking?.calendarEventLink,
+      calendarEventId: booking?.eventId,
+      start: moved ? start : null,
+      mode: choice.mode,
     );
   } catch (e) {
     // Don't leave an event (and the student's invitation) behind.
-    final eventId = booking.eventId;
+    final eventId = booking?.eventId;
     var removed = eventId == null;
     if (eventId != null) {
       try {
@@ -115,20 +143,25 @@ Future<void> confirmAppointment(BuildContext context, Appointment a) async {
         debugPrint('Could not remove the unused event: $e');
       }
     }
+    final reason = _isOverlap(e)
+        ? 'You already have a session at that time, so this one was not '
+              'accepted.'
+        : "The appointment couldn't be saved. Try again.";
     _say(
       messenger,
-      '${_isOverlap(e) ? 'You already have a session at that time, so this '
-                'one was not confirmed.' : "The appointment couldn't be saved. "
-                'Try confirming again.'}'
-      '${removed ? '' : ' Please delete the event from your Google Calendar.'}',
+      removed
+          ? reason
+          : '$reason Please delete the event from your Google Calendar.',
     );
     return;
   }
-  _say(
+  showDone(
     messenger,
-    scheduler.isDemo
-        ? 'Confirmed with a demo Meet link.'
-        : 'Confirmed. Google Meet created and the student was invited by '
+    !video
+        ? 'Accepted: ${choice.mode.label}, ${_when.format(start)}'
+        : scheduler.isDemo
+        ? 'Accepted with a demo Meet link.'
+        : 'Accepted. Google Meet created and the student was invited by '
               'email.',
   );
 }
@@ -186,7 +219,7 @@ Future<void> rescheduleAppointment(BuildContext context, Appointment a) async {
     );
     return;
   }
-  _say(messenger, 'Moved to ${_when.format(start)}.');
+  showDone(messenger, 'Moved to ${_when.format(start)}.');
 }
 
 Future<void> cancelAppointment(BuildContext context, Appointment a) async {
@@ -210,7 +243,7 @@ Future<void> cancelAppointment(BuildContext context, Appointment a) async {
   }
   final eventId = scheduler.isDemo ? null : a.googleEventId;
   if (eventId == null) {
-    _say(messenger, 'Session cancelled.');
+    showDone(messenger, 'Session cancelled.');
     return;
   }
   // The event is on the calendar of whoever confirmed it.
@@ -224,7 +257,7 @@ Future<void> cancelAppointment(BuildContext context, Appointment a) async {
   }
   try {
     await scheduler.cancelMeeting(eventId);
-    _say(messenger, 'Session cancelled. Google emailed the student.');
+    showDone(messenger, 'Session cancelled. Google emailed the student.');
   } catch (e) {
     debugPrint('Deleting the calendar event failed: $e');
     _say(

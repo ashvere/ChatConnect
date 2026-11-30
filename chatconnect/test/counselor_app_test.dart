@@ -60,12 +60,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Join Google Meet'), findsNothing);
 
-    await tester.tap(find.text('Confirm').first);
+    await tester.ensureVisible(find.text('Accept').first);
+    await tester.tap(find.text('Accept').first);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Confirm & create Meet'));
+    await tester.tap(find.text('Accept session'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Confirmed with a demo Meet link.'), findsOneWidget);
+    expect(find.text('Accepted with a demo Meet link.'), findsOneWidget);
     // Confirmed items move to the Accepted list.
     await tester.tap(find.textContaining('Accepted ('));
     await tester.pumpAndSettle();

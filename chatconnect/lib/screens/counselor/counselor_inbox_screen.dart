@@ -129,6 +129,7 @@ class _CounselorInboxScreenState extends State<CounselorInboxScreen> {
                       color: AppColors.clayPeach,
                       icon: PhosphorIconsFill.warningCircle,
                       iconColor: AppColors.error,
+                      onTap: () => setState(() => _tab = _InboxTab.alerts),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -139,6 +140,10 @@ class _CounselorInboxScreenState extends State<CounselorInboxScreen> {
                       color: AppColors.claySky,
                       icon: PhosphorIconsFill.calendarDots,
                       iconColor: AppColors.primary,
+                      onTap: () => setState(() {
+                        _tab = _InboxTab.appointments;
+                        _apptFilter = _ApptFilter.pending;
+                      }),
                     ),
                   ),
                 ],
@@ -282,7 +287,10 @@ class _StatTile extends StatelessWidget {
     required this.color,
     required this.icon,
     required this.iconColor,
+    required this.onTap,
   });
+
+  final VoidCallback onTap;
 
   final int value;
   final String label;
@@ -295,18 +303,25 @@ class _StatTile extends StatelessWidget {
     final textTheme = Theme.of(context).textTheme;
     return GlassCard(
       color: color,
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, color: iconColor),
-          const SizedBox(height: 8),
-          Text(
-            '$value',
-            style: textTheme.headlineLarge?.copyWith(fontSize: 28),
+      padding: EdgeInsets.zero,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(28),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, color: iconColor),
+              const SizedBox(height: 8),
+              Text(
+                '$value',
+                style: textTheme.headlineLarge?.copyWith(fontSize: 28),
+              ),
+              Text(label, style: textTheme.labelMedium),
+            ],
           ),
-          Text(label, style: textTheme.labelMedium),
-        ],
+        ),
       ),
     );
   }

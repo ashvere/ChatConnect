@@ -108,7 +108,9 @@ class _CounselorCalendarScreenState extends State<CounselorCalendarScreen> {
                 else if (a.handledBy != null && a.handledBy != office.me)
                   service.personName(a.handledBy),
               ].join(' · '),
-              onTap: () => context.go('/counselor/students/${a.userId}'),
+              onTap: () => context.go(
+                '/counselor/students/${a.userId}?tab=appointments',
+              ),
             ),
           if (items.isEmpty && blocks.isEmpty)
             Text('—', textAlign: TextAlign.center, style: textTheme.bodyMedium),

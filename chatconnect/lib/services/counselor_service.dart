@@ -36,10 +36,15 @@ abstract class CounselorService extends ChangeNotifier {
   /// Returns false if another counselor already took it, unless [takeOver].
   Future<bool> claimAlert(String alertId, {bool takeOver = false});
 
-  Future<void> updateAlert(
+  /// Moves an alert on, taking it first if nobody has. [contact] logs a
+  /// contact attempt; resolving needs a [resolutionNote]. Returns false if
+  /// another counselor has it.
+  Future<bool> updateAlert(
     String alertId,
     CrisisAlertStatus status, {
     String? note,
+    ContactMethod? contact,
+    String? resolutionNote,
   });
 
   /// [meetLink]/[calendarEventLink] come from the Google Meet created when
@@ -51,6 +56,8 @@ abstract class CounselorService extends ChangeNotifier {
     String? meetLink,
     String? calendarEventLink,
     String? calendarEventId,
+    DateTime? start,
+    SessionMode? mode,
   });
 
   /// Moves a session to [start]. [note] is shown to the student.
@@ -102,6 +109,7 @@ abstract class CounselorService extends ChangeNotifier {
       alerts.where((a) => a.status == CrisisAlertStatus.newAlert).length;
   int get pendingAppointmentCount =>
       appointments.where((a) => a.status == AppointmentStatus.pending).length;
+  int get unreadThreads => threads.where((t) => t.unread).length;
   int get threadsAwaitingReply =>
       threads.where((t) => t.awaitingCounselor).length;
 
@@ -302,21 +310,32 @@ class SupabaseCounselorService extends CounselorService {
   }
 
   @override
-  Future<void> updateAlert(
+  Future<bool> updateAlert(
     String alertId,
     CrisisAlertStatus status, {
     String? note,
+    ContactMethod? contact,
+    String? resolutionNote,
   }) async {
-    final unowned = _alert(alertId)?.handledBy == null;
-    await _client
+    final me = _client.auth.currentUser?.id;
+    final rows = await _client
         .from('crisis_alerts')
         .update({
           'status': status.dbValue,
-          if (unowned) 'handled_by': _client.auth.currentUser?.id,
+          'handled_by': me,
+          if (contact != null) ...{
+            'contact_method': contact.dbValue,
+            'contacted_at': DateTime.now().toUtc().toIso8601String(),
+          },
+          'resolution_note': ?resolutionNote?.trim(),
           if (note != null && note.trim().isNotEmpty)
             'counselor_note': note.trim(),
         })
-        .eq('id', alertId);
+        .eq('id', alertId)
+        // Mine or nobody's: never someone else's.
+        .or('handled_by.is.null,handled_by.eq.$me')
+        .select('id');
+    return rows.isNotEmpty;
   }
 
   @override
@@ -327,6 +346,8 @@ class SupabaseCounselorService extends CounselorService {
     String? meetLink,
     String? calendarEventLink,
     String? calendarEventId,
+    DateTime? start,
+    SessionMode? mode,
   }) async {
     await _client
         .from('appointments')
@@ -338,6 +359,8 @@ class SupabaseCounselorService extends CounselorService {
           'meet_link': ?meetLink,
           'calendar_event_link': ?calendarEventLink,
           'calendar_event_id': ?calendarEventId,
+          'preferred_at': ?start?.toUtc().toIso8601String(),
+          'session_mode': ?mode?.dbValue,
         })
         .eq('id', appointmentId);
   }

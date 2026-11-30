@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:provider/provider.dart';
 
+import '../../constants/counselor_lists.dart';
 import '../../models/appointment.dart';
 import '../../models/office.dart';
 import '../../models/session_note.dart';
@@ -26,7 +27,14 @@ enum _Tab { notes, appointments, alerts, referrals, access }
 /// Mood check-ins, journal entries and Kai conversations are not here: the
 /// Terms of Care promise students that counselors can't see them.
 class StudentProfileScreen extends StatefulWidget {
-  const StudentProfileScreen({super.key, required this.studentId});
+  const StudentProfileScreen({
+    super.key,
+    required this.studentId,
+    this.showAppointments = false,
+  });
+
+  /// Opens on the Appointments tab.
+  final bool showAppointments;
 
   final String studentId;
 
@@ -35,7 +43,7 @@ class StudentProfileScreen extends StatefulWidget {
 }
 
 class _StudentProfileScreenState extends State<StudentProfileScreen> {
-  _Tab _tab = _Tab.notes;
+  late _Tab _tab = widget.showAppointments ? _Tab.appointments : _Tab.notes;
   late final _Live<SessionNote> _notes;
   late final _Live<Referral> _referrals;
   late final _Live<AccessLogEntry> _access;
@@ -197,6 +205,28 @@ class _DetailsCard extends StatelessWidget {
                 _Fact('Email', s.email),
                 _Fact('School ID', s.studentId),
                 _Fact('Course', s.course),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Year', style: textTheme.labelMedium),
+                    DropdownButton<String>(
+                      isDense: true,
+                      value: yearLevels.contains(office.yearOf(studentId))
+                          ? office.yearOf(studentId)
+                          : null,
+                      hint: const Text('Not set'),
+                      items: [
+                        for (final y in yearLevels)
+                          DropdownMenuItem(value: y, child: Text(y)),
+                      ],
+                      onChanged: (y) => runCounselorAction(
+                        context,
+                        () => office.setYear(studentId, y!),
+                        done: 'Year saved',
+                      ),
+                    ),
+                  ],
+                ),
                 _Fact('Gender', s.gender?.label ?? ''),
                 _Fact(
                   'Birthday',
@@ -207,6 +237,55 @@ class _DetailsCard extends StatelessWidget {
               ],
             ),
           const SizedBox(height: 16),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text('Flags', style: textTheme.labelMedium),
+              for (final f in office.flagsOf(studentId))
+                InputChip(
+                  label: Text(f.label, style: const TextStyle(fontSize: 12)),
+                  deleteButtonTooltipMessage: 'Remove flag',
+                  onDeleted: () => runCounselorAction(
+                    context,
+                    () => office.removeFlag(f.id),
+                    done: 'Flag removed',
+                  ),
+                ),
+              PopupMenuButton<String>(
+                tooltip: 'Add flag',
+                icon: const Icon(PhosphorIconsBold.plus, size: 16),
+                onSelected: (label) async {
+                  var flag = label;
+                  if (flag.isEmpty) {
+                    flag =
+                        (await askNote(
+                          context,
+                          title: 'New flag',
+                          confirmLabel: 'Add',
+                          hint: 'Short and non-clinical (60 letters at most)',
+                        ))?.trim() ??
+                        '';
+                    if (flag.isEmpty || !context.mounted) return;
+                    if (flag.length > 60) flag = flag.substring(0, 60);
+                  }
+                  await runCounselorAction(
+                    context,
+                    () => office.addFlag(studentId, flag),
+                    done: 'Flag added',
+                  );
+                },
+                itemBuilder: (_) => [
+                  for (final l in suggestedFlags)
+                    if (!office.flagsOf(studentId).any((f) => f.label == l))
+                      PopupMenuItem(value: l, child: Text(l)),
+                  const PopupMenuItem(value: '', child: Text('Other…')),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
           Wrap(
             spacing: 10,
             runSpacing: 10,
@@ -244,6 +323,7 @@ class _DetailsCard extends StatelessWidget {
                         () => v.isEmpty
                             ? office.unassign(studentId)
                             : office.assign(studentId, v),
+                        done: 'Assignment saved',
                       );
                     },
                   ),
@@ -350,6 +430,7 @@ class _NotesTab extends StatelessWidget {
               appointmentId: appointmentId,
             )
           : repo.update(editing.id, body),
+      done: 'Note saved',
     );
   }
 

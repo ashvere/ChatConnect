@@ -6,6 +6,7 @@ class CounselorThread {
     required this.lastMessageAt,
     this.lastMessagePreview,
     this.lastSenderId,
+    this.counselorReadAt,
   });
 
   final String id;
@@ -14,9 +15,17 @@ class CounselorThread {
   final String? lastMessagePreview;
   final String? lastSenderId;
 
+  /// When a counselor last had this chat open.
+  final DateTime? counselorReadAt;
+
   /// True when the student sent the latest message (a counselor owes a reply).
   bool get awaitingCounselor =>
       lastSenderId != null && lastSenderId == studentId;
+
+  /// The student wrote since a counselor last had the chat open.
+  bool get unread =>
+      awaitingCounselor &&
+      (counselorReadAt == null || counselorReadAt!.isBefore(lastMessageAt));
 
   factory CounselorThread.fromRow(Map<String, dynamic> row) {
     return CounselorThread(
@@ -25,6 +34,9 @@ class CounselorThread {
       lastMessageAt: DateTime.parse(row['last_message_at'] as String).toLocal(),
       lastMessagePreview: row['last_message_preview'] as String?,
       lastSenderId: row['last_sender_id'] as String?,
+      counselorReadAt: row['counselor_read_at'] == null
+          ? null
+          : DateTime.parse(row['counselor_read_at'] as String).toLocal(),
     );
   }
 }

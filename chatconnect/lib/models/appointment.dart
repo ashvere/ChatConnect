@@ -23,6 +23,24 @@ enum AppointmentOutcome {
   }
 }
 
+/// Where a session happens. Chosen by the counselor when accepting.
+enum SessionMode {
+  video('video', 'Video call'),
+  inPerson('in_person', 'In person'),
+  chat('chat', 'Chat');
+
+  const SessionMode(this.dbValue, this.label);
+  final String dbValue;
+  final String label;
+
+  static SessionMode? fromDb(Object? value) {
+    for (final m in values) {
+      if (m.dbValue == value) return m;
+    }
+    return null;
+  }
+}
+
 extension AppointmentTypeLabel on AppointmentType {
   String get label => switch (this) {
     AppointmentType.academic => 'Academic',
@@ -57,6 +75,7 @@ class Appointment {
     this.counselorNote,
     this.handledBy,
     this.outcome,
+    this.mode,
   });
 
   /// How long a session is booked for.
@@ -89,6 +108,10 @@ class Appointment {
   /// The counselor who confirmed or declined it.
   final String? handledBy;
   final AppointmentOutcome? outcome;
+
+  /// Null before it's accepted, and on sessions from before this was asked
+  /// (those were all video calls).
+  final SessionMode? mode;
 
   /// True until the session's 45 minutes are over.
   bool isUpcoming(DateTime now) =>
@@ -135,6 +158,7 @@ class Appointment {
       counselorNote: row['counselor_note'] as String?,
       handledBy: row['handled_by'] as String?,
       outcome: AppointmentOutcome.fromDb(row['outcome']),
+      mode: SessionMode.fromDb(row['session_mode']),
     );
   }
 
@@ -147,6 +171,7 @@ class Appointment {
     String? calendarEventId,
     String? handledBy,
     AppointmentOutcome? outcome,
+    SessionMode? mode,
   }) {
     return Appointment(
       id: id,
@@ -163,6 +188,7 @@ class Appointment {
       counselorNote: counselorNote ?? this.counselorNote,
       handledBy: handledBy ?? this.handledBy,
       outcome: outcome ?? this.outcome,
+      mode: mode ?? this.mode,
     );
   }
 }
