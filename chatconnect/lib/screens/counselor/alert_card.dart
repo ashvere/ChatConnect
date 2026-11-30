@@ -77,7 +77,7 @@ class CrisisAlertTile extends StatelessWidget {
     final textTheme = Theme.of(context).textTheme;
     final service = context.watch<CounselorService>();
     final me = context.watch<AuthService>().currentUser?.id;
-    final urgent = alert.source.isUrgent;
+    final urgent = alert.source == CrisisSource.keyword;
     final student = service.student(alert.studentId);
     final owner = alert.handledBy;
     final mine = owner != null && owner == me;
@@ -94,12 +94,13 @@ class CrisisAlertTile extends StatelessWidget {
               Icon(switch (alert.source) {
                 CrisisSource.keyword => PhosphorIconsFill.siren,
                 CrisisSource.ai => PhosphorIconsFill.warningCircle,
-                CrisisSource.peer => PhosphorIconsFill.usersThree,
               }, color: urgent ? AppColors.error : AppColors.tertiary),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  alert.source.label,
+                  urgent
+                      ? 'Crisis keyword · SOS shown'
+                      : 'Kai flagged possible crisis',
                   style: textTheme.labelMedium?.copyWith(
                     fontWeight: FontWeight.w700,
                     color: urgent ? AppColors.error : AppColors.tertiary,
@@ -133,9 +134,7 @@ class CrisisAlertTile extends StatelessWidget {
                 borderRadius: BorderRadius.circular(16),
               ),
               child: Text(
-                alert.source == CrisisSource.peer
-                    ? 'Peer\'s note: ${alert.excerpt}'
-                    : '"${alert.excerpt}"',
+                '"${alert.excerpt}"',
                 style: textTheme.bodyMedium?.copyWith(
                   fontStyle: FontStyle.italic,
                   color: AppColors.onSurface,

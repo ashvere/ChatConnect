@@ -43,7 +43,6 @@ abstract class TableStore {
     Row values,
   );
   Future<void> delete(String table, Map<String, Object> match);
-  Future<dynamic> rpc(String name, [Row params = const {}]);
 }
 
 class SupabaseTableStore implements TableStore {
@@ -128,19 +127,12 @@ class SupabaseTableStore implements TableStore {
   @override
   Future<void> delete(String table, Map<String, Object> match) async =>
       await _client.from(table).delete().match(match);
-
-  @override
-  Future<dynamic> rpc(String name, [Row params = const {}]) async =>
-      await _client.rpc(name, params: params);
 }
 
 /// In-memory tables for the offline demo.
 class MemoryTableStore implements TableStore {
-  MemoryTableStore({this.onRpc});
-
   /// Who is signed in; set by the app.
   String? Function()? currentUid;
-  Future<dynamic> Function(String name, Row params)? onRpc;
 
   final _tables = <String, List<Row>>{};
   final _changes = StreamController<String>.broadcast();
@@ -248,10 +240,6 @@ class MemoryTableStore implements TableStore {
     rows(table).removeWhere((r) => _matches(r, match));
     _changes.add(table);
   }
-
-  @override
-  Future<dynamic> rpc(String name, [Row params = const {}]) async =>
-      await onRpc?.call(name, params);
 
   void dispose() => _changes.close();
 }

@@ -26,8 +26,8 @@ class TermsSection {
 class TermsOfCare {
   TermsOfCare._();
 
-  static const version = '2026-11-30';
-  static const effectiveDate = 'November 30, 2026';
+  static const version = '2026-11-27';
+  static const effectiveDate = 'November 27, 2026';
 
   static final sections = <TermsSection>[
     const TermsSection(
@@ -78,15 +78,10 @@ class TermsOfCare {
         'To help keep you safe, your messages to Kai are checked for words '
             'and signs that you may be in crisis. When that happens, Kai '
             'stops the normal conversation and shows you crisis contacts.',
-        'Messages you write to the Guidance Office and to Peer Facilitators '
-            'are checked on your phone for crisis words in the same way.',
         'A crisis alert is also sent to the WVSU Guidance Office. It '
             'includes your name, school ID and a short excerpt of the '
             'message that raised it, so a counselor can reach out to you. '
             'You agree to this when you accept these terms.',
-        'If you are offline, the alert is kept on your phone and sent when '
-            'you are connected again. A Peer Facilitator who is worried about '
-            'your safety can also alert the Guidance Office.',
         'These checks can miss things and can raise false alarms. They do '
             'not replace asking for help yourself.',
       ],
@@ -101,13 +96,6 @@ class TermsOfCare {
             'to Google Gemini to generate a reply.',
         '• Appointment requests, your messages with the Guidance Office, '
             'and crisis alerts.',
-        '• Requests to talk to a human, and your messages with Peer '
-            'Facilitators.',
-        '• Guidance Office records about your care: session notes, how a '
-            'session turned out, which counselor you are assigned to, and '
-            'referrals.',
-        '• A log of which counselor opened your record or chat, and when '
-            'you and the office last opened your chat.',
       ],
     ),
     const TermsSection(
@@ -119,12 +107,6 @@ class TermsOfCare {
             'requires their password and staff school ID.',
         'When a counselor confirms an appointment, a Google Calendar '
             'invitation with a Google Meet link is sent to your WVSU email.',
-        'Counselors write private session notes. Only counselors can read '
-            'them; they are not shown in the student app.',
-        'Peer Facilitators are students approved by the Guidance Office, not '
-            'counselors. They see your name and the messages you send them. '
-            'Counselors do not read those chats, but a Peer Facilitator can '
-            'alert the Guidance Office about your safety.',
         'Your information is not sold or used for advertising.',
       ],
     ),
@@ -141,10 +123,8 @@ class TermsOfCare {
             'short excerpt included in a crisis alert (see section 4).',
         'Your journal entries stay on your phone and are not sent to the '
             'Guidance Office or anyone else.',
-        'Other students cannot see any of your information, except a Peer '
-            'Facilitator you choose to message, or your name and '
-            'introduction if you become one. The database only lets each '
-            'student read their own records.',
+        'Other students cannot see any of your information. The database '
+            'only lets each student read their own records.',
       ],
     ),
     const TermsSection(

@@ -20,9 +20,7 @@ class AppShell extends StatelessWidget {
 
   int _currentIndex(BuildContext context) {
     final location = GoRouterState.of(context).matchedLocation;
-    if (location.startsWith('/chat/') || location.startsWith('/peers')) {
-      return 1;
-    }
+    if (location.startsWith('/chat/')) return 1;
     final index = _tabs.indexWhere((t) => t.path == location);
     return index == -1 ? 0 : index;
   }

@@ -10,7 +10,7 @@ import '../../widgets/glass_card.dart';
 import '../../widgets/glass_chip.dart';
 import 'counselor_widgets.dart';
 
-enum _Filter { all, mine, peers }
+enum _Filter { all, mine }
 
 /// Every student account, with search.
 class StudentsScreen extends StatefulWidget {
@@ -43,7 +43,6 @@ class _StudentsScreenState extends State<StudentsScreen> {
       final shown = switch (_filter) {
         _Filter.all => true,
         _Filter.mine => office.assignedTo(s.id) == office.me,
-        _Filter.peers => office.peer(s.id)?.active ?? false,
       };
       return shown &&
           (q.isEmpty ||
@@ -80,11 +79,6 @@ class _StudentsScreenState extends State<StudentsScreen> {
           children: [
             chip('All', PhosphorIconsFill.users, _Filter.all),
             chip('My students', PhosphorIconsFill.userCheck, _Filter.mine),
-            chip(
-              'Peer Facilitators',
-              PhosphorIconsFill.usersThree,
-              _Filter.peers,
-            ),
           ],
         ),
         const SizedBox(height: 16),

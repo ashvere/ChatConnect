@@ -8,7 +8,6 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../constants/crisis_contacts.dart';
 import '../../models/appointment.dart';
 import '../../services/appointment_service.dart';
-import '../../services/student_support_service.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/clay.dart';
 import '../../widgets/glass_card.dart';
@@ -50,13 +49,6 @@ class _AppointmentScreenState extends State<AppointmentScreen> {
   final _descriptionController = TextEditingController();
   bool _isBooking = false;
 
-  /// Free times on the chosen day; null = any time can be requested.
-  List<DateTime>? _slots;
-  bool _loadingSlots = false;
-
-  /// Crisis requests are never limited to office hours.
-  bool get _useSlots => _slots != null && _type != AppointmentType.crisis;
-
   @override
   void dispose() {
     _subjectController.dispose();
@@ -72,27 +64,7 @@ class _AppointmentScreenState extends State<AppointmentScreen> {
       firstDate: DateTime.now(),
       lastDate: DateTime.now().add(const Duration(days: 90)),
     );
-    if (picked == null || !mounted) return;
-    setState(() {
-      _preferredDate = picked;
-      _preferredTime = null;
-      _slots = null;
-      _loadingSlots = true;
-    });
-    List<DateTime>? slots;
-    try {
-      slots = await context.read<StudentSupportService>().availableSlots(
-        picked,
-      );
-    } catch (e) {
-      // Any time can still be requested; the counselor decides.
-      debugPrint('Could not load free times: $e');
-    }
-    if (!mounted || _preferredDate != picked) return;
-    setState(() {
-      _slots = slots;
-      _loadingSlots = false;
-    });
+    if (picked != null) setState(() => _preferredDate = picked);
   }
 
   Future<void> _pickTime() async {
@@ -115,11 +87,7 @@ class _AppointmentScreenState extends State<AppointmentScreen> {
       return _toast('Please choose a preferred date first.');
     }
     if (_preferredTime == null) {
-      return _toast(
-        _useSlots && _slots!.isEmpty
-            ? 'No free times that day. Please choose another date.'
-            : 'Please choose a preferred time first.',
-      );
+      return _toast('Please choose a preferred time first.');
     }
     final preferredDateTime = DateTime(
       _preferredDate!.year,
@@ -156,7 +124,6 @@ class _AppointmentScreenState extends State<AppointmentScreen> {
       _isBooking = false;
       _preferredDate = null;
       _preferredTime = null;
-      _slots = null;
       _subjectController.clear();
       _descriptionController.clear();
       _type = AppointmentType.academic;
@@ -285,11 +252,7 @@ class _AppointmentScreenState extends State<AppointmentScreen> {
                       selected: _type == t,
                       onTap: () {
                         HapticFeedback.selectionClick();
-                        setState(() {
-                          _type = t;
-                          // A crisis time may be outside the free times.
-                          _preferredTime = null;
-                        });
+                        setState(() => _type = t);
                       },
                     ),
                   ),
@@ -325,48 +288,19 @@ class _AppointmentScreenState extends State<AppointmentScreen> {
                   onTap: _pickDate,
                 ),
               ),
-              if (!_useSlots) ...[
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _PickerWell(
-                    icon: PhosphorIconsFill.clock,
-                    label: _loadingSlots
-                        ? 'Loading…'
-                        : _preferredTime == null
-                        ? 'Time'
-                        : _preferredTime!.format(context),
-                    filled: _preferredTime != null,
-                    onTap: () {
-                      if (!_loadingSlots) _pickTime();
-                    },
-                  ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _PickerWell(
+                  icon: PhosphorIconsFill.clock,
+                  label: _preferredTime == null
+                      ? 'Time'
+                      : _preferredTime!.format(context),
+                  filled: _preferredTime != null,
+                  onTap: _pickTime,
                 ),
-              ],
+              ),
             ],
           ),
-          if (_useSlots) ...[
-            const SizedBox(height: 10),
-            if (_slots!.isEmpty)
-              Text(
-                'No free times that day. Please choose another date.',
-                style: textTheme.bodyMedium,
-              )
-            else
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final s in _slots!)
-                    ChoiceChip(
-                      label: Text(DateFormat('h:mm a').format(s)),
-                      selected: _preferredTime == TimeOfDay.fromDateTime(s),
-                      onSelected: (_) => setState(
-                        () => _preferredTime = TimeOfDay.fromDateTime(s),
-                      ),
-                    ),
-                ],
-              ),
-          ],
           const SizedBox(height: 6),
           Text(
             'Sessions run about 45 minutes. The counselor may suggest '

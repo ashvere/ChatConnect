@@ -5,7 +5,6 @@ import 'package:provider/provider.dart';
 
 import '../../services/auth_service.dart';
 import '../../services/counselor_service.dart';
-import '../../services/office_service.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/clay.dart';
 import '../../widgets/gradient_background.dart';
@@ -23,7 +22,6 @@ class CounselorShell extends StatelessWidget {
   Widget build(BuildContext context) {
     final location = GoRouterState.of(context).matchedLocation;
     bool on(String path) => location.startsWith(path);
-    final office = context.watch<OfficeService>();
     final service = context.watch<CounselorService>();
     final me = context.watch<AuthService>().currentUser;
     final wide = MediaQuery.sizeOf(context).width >= 900;
@@ -62,9 +60,7 @@ class CounselorShell extends StatelessWidget {
                                   _NavItem(
                                     icon: PhosphorIconsFill.tray,
                                     label: 'Inbox',
-                                    badge:
-                                        service.inboxBadge +
-                                        office.openHandoffCount,
+                                    badge: service.inboxBadge,
                                     urgent: service.newAlertCount > 0,
                                     selected: location == '/counselor',
                                     wide: wide,

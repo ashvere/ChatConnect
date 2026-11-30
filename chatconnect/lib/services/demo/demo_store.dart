@@ -34,8 +34,8 @@ class DemoStore extends ChangeNotifier {
   final threads = <CounselorThread>[];
   final notes = <SessionNote>[];
 
-  /// Tables behind OfficeService and StudentSupportService.
-  late final tables = MemoryTableStore(onRpc: _rpc);
+  /// Tables behind OfficeService.
+  final tables = MemoryTableStore();
   final _messages = <String, List<ThreadMessage>>{};
 
   final _changes = StreamController<void>.broadcast();
@@ -44,67 +44,6 @@ class DemoStore extends ChangeNotifier {
   String _id(String prefix) => '$prefix-${_nextId++}';
 
   UserProfile get counselor => profiles[counselorId]!;
-
-  /// Stand-ins for the database functions.
-  Future<dynamic> _rpc(String name, Row params) async {
-    final me = tables.uid;
-    switch (name) {
-      case 'close_my_handoff':
-        for (final r in tables.rows('handoff_requests').toList()) {
-          if (r['student_id'] == me && r['status'] != 'closed') {
-            await tables.update(
-              'handoff_requests',
-              {'id': r['id']},
-              {'status': 'closed'},
-            );
-          }
-        }
-      case 'peer_escalate':
-        final t = (await tables.select(
-          'peer_threads',
-          match: {'id': params['p_thread'] as String},
-        )).first;
-        addAlert(
-          t['student_id'] as String,
-          CrisisSource.peer,
-          params['p_note'] as String,
-        );
-      case 'available_slots':
-        return _availableSlots(DateTime.parse(params['p_day'] as String));
-    }
-    return null;
-  }
-
-  Map<String, dynamic> _availableSlots(DateTime day) {
-    final hours = tables.rows('counselor_hours').map(WorkHours.fromRow);
-    final blocks = tables.rows('counselor_blocks').map(BlockedTime.fromRow);
-    final slots = <DateTime>{};
-    for (final h in hours.where((h) => h.weekday == day.weekday)) {
-      for (var m = h.startMin; m + 45 <= h.endMin; m += 45) {
-        final s = DateTime(day.year, day.month, day.day, 0, m);
-        final end = s.add(Appointment.sessionLength);
-        final busy =
-            blocks.any(
-              (b) =>
-                  b.counselorId == h.counselorId &&
-                  b.start.isBefore(end) &&
-                  b.end.isAfter(s),
-            ) ||
-            appointments.any(
-              (a) =>
-                  a.handledBy == h.counselorId &&
-                  a.status == AppointmentStatus.confirmed &&
-                  a.preferredDate.isBefore(end) &&
-                  a.preferredDate.add(Appointment.sessionLength).isAfter(s),
-            );
-        if (!busy && s.isAfter(DateTime.now())) slots.add(s);
-      }
-    }
-    return {
-      'configured': hours.isNotEmpty,
-      'slots': [for (final s in slots.toList()..sort()) s.toIso8601String()],
-    };
-  }
 
   /// Keeps the report tables in step with the lists.
   void _mirror(CrisisAlert a) => tables.upsert('crisis_alerts', {
@@ -325,37 +264,6 @@ class DemoStore extends ChangeNotifier {
     }
   }
 
-  Stream<CounselorThread?> watchThread(String threadId) async* {
-    CounselorThread? find() {
-      for (final t in threads) {
-        if (t.id == threadId) return t;
-      }
-      return null;
-    }
-
-    yield find();
-    await for (final _ in _changes.stream) {
-      yield find();
-    }
-  }
-
-  void markRead(String threadId, {required bool byCounselor}) {
-    final i = threads.indexWhere((t) => t.id == threadId);
-    if (i == -1) return;
-    final t = threads[i];
-    final now = DateTime.now();
-    threads[i] = CounselorThread(
-      id: t.id,
-      studentId: t.studentId,
-      lastMessageAt: t.lastMessageAt,
-      lastMessagePreview: t.lastMessagePreview,
-      lastSenderId: t.lastSenderId,
-      studentReadAt: byCounselor ? t.studentReadAt : now,
-      counselorReadAt: byCounselor ? now : t.counselorReadAt,
-    );
-    _changed();
-  }
-
   /// The automatic out-of-office reply, at most once every 4 hours.
   void _autoReply(String threadId, DateTime at) {
     final rows = tables.rows('office_settings');
@@ -400,8 +308,6 @@ class DemoStore extends ChangeNotifier {
           lastMessageAt: now,
           lastMessagePreview: body.length > 140 ? body.substring(0, 140) : body,
           lastSenderId: senderId,
-          studentReadAt: t.studentReadAt,
-          counselorReadAt: t.counselorReadAt,
         ),
       );
       if (senderId == t.studentId) _autoReply(threadId, now);
@@ -547,20 +453,9 @@ class DemoStore extends ChangeNotifier {
       'ooo_until': null,
       'updated_by': null,
     });
-    tables.add('handoff_requests', {
-      'student_id': 'demo-s3',
-      'status': 'open',
-      'created_at': ago(const Duration(minutes: 5)).toIso8601String(),
-    });
     tables.add('student_assignments', {
       'student_id': 'demo-s2',
       'counselor_id': counselorId,
-    });
-    tables.add('peer_facilitators', {
-      'user_id': 'demo-s3',
-      'display_name': 'Ana Reyes',
-      'bio': 'BS Psychology. Happy to listen about school and adjusting.',
-      'active': true,
     });
 
     addNote(
@@ -682,7 +577,7 @@ class DemoCounselorService extends CounselorService {
   }
 }
 
-class DemoCounselorChatRepository extends CounselorChatRepository {
+class DemoCounselorChatRepository implements CounselorChatRepository {
   DemoCounselorChatRepository(this._store, this._auth);
 
   final DemoStore _store;
@@ -705,16 +600,6 @@ class DemoCounselorChatRepository extends CounselorChatRepository {
     if (me == null) throw Exception('Please log in again.');
     _store.send(threadId, me, body);
   }
-
-  @override
-  Stream<CounselorThread?> watchThread(String threadId) =>
-      _store.watchThread(threadId);
-
-  @override
-  Future<void> markRead(String threadId) async => _store.markRead(
-    threadId,
-    byCounselor: _auth.currentUser?.isCounselor ?? false,
-  );
 }
 
 class DemoCrisisAlertReporter extends CrisisAlertReporter {
@@ -727,7 +612,6 @@ class DemoCrisisAlertReporter extends CrisisAlertReporter {
   Future<void> save({
     required CrisisSource source,
     required String excerpt,
-    required String ref,
   }) async {
     final me = _auth.currentUser;
     if (me == null) return;

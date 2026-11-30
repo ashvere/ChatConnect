@@ -77,37 +77,6 @@ class BlockedTime {
   );
 }
 
-/// A student asked Kai to step aside and talk to a person.
-class HandoffRequest {
-  const HandoffRequest({
-    required this.id,
-    required this.studentId,
-    required this.status,
-    required this.createdAt,
-    this.acceptedBy,
-  });
-
-  final String id;
-  final String studentId;
-
-  /// 'open', 'accepted' or 'closed'.
-  final String status;
-  final DateTime createdAt;
-  final String? acceptedBy;
-
-  bool get isOpen => status == 'open';
-  bool get isAccepted => status == 'accepted';
-  bool get isActive => isOpen || isAccepted;
-
-  factory HandoffRequest.fromRow(Map<String, dynamic> r) => HandoffRequest(
-    id: r['id'] as String,
-    studentId: r['student_id'] as String,
-    status: r['status'] as String? ?? 'open',
-    createdAt: _date(r['created_at']),
-    acceptedBy: r['accepted_by'] as String?,
-  );
-}
-
 class AlertEvent {
   const AlertEvent({
     required this.alertId,
@@ -171,53 +140,5 @@ class AccessLogEntry {
     actorId: r['actor_id'] as String,
     action: r['action'] as String,
     createdAt: _date(r['created_at']),
-  );
-}
-
-class PeerFacilitator {
-  const PeerFacilitator({
-    required this.userId,
-    required this.displayName,
-    required this.bio,
-    required this.active,
-  });
-
-  final String userId;
-  final String displayName;
-  final String bio;
-  final bool active;
-
-  factory PeerFacilitator.fromRow(Map<String, dynamic> r) => PeerFacilitator(
-    userId: r['user_id'] as String,
-    displayName: r['display_name'] as String? ?? 'Peer Facilitator',
-    bio: r['bio'] as String? ?? '',
-    active: r['active'] as bool? ?? true,
-  );
-}
-
-class PeerThread {
-  const PeerThread({
-    required this.id,
-    required this.studentId,
-    required this.peerId,
-    required this.studentName,
-    required this.peerName,
-    required this.lastMessageAt,
-  });
-
-  final String id;
-  final String studentId;
-  final String peerId;
-  final String studentName;
-  final String peerName;
-  final DateTime lastMessageAt;
-
-  factory PeerThread.fromRow(Map<String, dynamic> r) => PeerThread(
-    id: r['id'] as String,
-    studentId: r['student_id'] as String,
-    peerId: r['peer_id'] as String,
-    studentName: r['student_name'] as String? ?? 'Student',
-    peerName: r['peer_name'] as String? ?? 'Peer Facilitator',
-    lastMessageAt: _date(r['last_message_at'] ?? r['created_at']),
   );
 }

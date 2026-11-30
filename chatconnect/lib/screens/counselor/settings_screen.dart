@@ -89,8 +89,8 @@ class _NotificationsCardState extends State<_NotificationsCard> {
     return _Card(
       title: 'Alert notifications',
       text:
-          'A sound and a browser notification when a crisis alert or a "talk '
-          'to a human" request arrives. The sound repeats every minute until '
+          'A sound and a browser notification when a crisis alert '
+          'arrives. The sound repeats every minute until '
           'someone takes an urgent alert. This tab must stay open. '
           'Notifications never show a student\'s name.',
       children: [
@@ -157,11 +157,13 @@ class _OutOfOfficeCardState extends State<_OutOfOfficeCard> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final s = context.watch<OfficeService>().settings;
+    final office = context.watch<OfficeService>();
+    final s = office.settings;
+    final away = office.awayMessage;
     if (_dirty) return;
     _on = s.outOfOffice;
     _until = s.until;
-    if (_message.text != s.message) _message.text = s.message;
+    if (_message.text != away) _message.text = away;
   }
 
   Future<void> _save() async {
@@ -216,7 +218,7 @@ class _OutOfOfficeCardState extends State<_OutOfOfficeCard> {
         TextField(
           controller: _message,
           maxLines: 3,
-          maxLength: 1000,
+          maxLength: 700,
           onChanged: (_) => _dirty = true,
           decoration: const InputDecoration(
             hintText:
@@ -306,9 +308,8 @@ class _HoursCard extends StatelessWidget {
     return _Card(
       title: 'My office hours',
       text:
-          'Students choose from 45-minute times inside these hours. Crisis '
-          'requests are not limited. If no counselor sets hours, students can '
-          'ask for any time.',
+          'Used to warn you before you accept or move a session outside your '
+          'hours.',
       children: [
         if (hours.isEmpty) const Text('No hours set yet.'),
         for (final h in hours)
@@ -475,7 +476,8 @@ class _BlocksCard extends StatelessWidget {
     final format = DateFormat('MMM d, h:mm a');
     return _Card(
       title: 'Blocked times',
-      text: 'Leave, meetings or holidays. Students can\'t pick these times.',
+      text:
+          'Leave, meetings or holidays. You are warned before booking over them.',
       children: [
         if (blocks.isEmpty) const Text('Nothing blocked.'),
         for (final b in blocks)

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../constants/crisis_contacts.dart';
 import '../models/appointment.dart';
 import '../models/crisis_alert.dart';
 import '../models/office.dart';
@@ -11,8 +12,7 @@ import 'office_report.dart';
 import 'table_store.dart';
 
 /// Guidance Office tools beyond the inbox: availability, out-of-office,
-/// "talk to a human" requests, assignments, referrals, Peer Facilitators,
-/// access log and reports. Counselor app only.
+/// assignments, referrals, access log and reports. Counselor app only.
 class OfficeService extends ChangeNotifier {
   OfficeService(this._db, this._auth) {
     _auth.addListener(_onAuthChanged);
@@ -27,8 +27,6 @@ class OfficeService extends ChangeNotifier {
   OfficeSettings settings = const OfficeSettings();
   List<WorkHours> hours = [];
   List<BlockedTime> blocks = [];
-  List<HandoffRequest> handoffs = [];
-  List<PeerFacilitator> peers = [];
   List<UserProfile> counselors = [];
   Map<String, String> _assigned = {};
 
@@ -42,22 +40,7 @@ class OfficeService extends ChangeNotifier {
   String? get me => _activeFor;
   String _requireMe() => me ?? (throw Exception('Please sign in again.'));
 
-  List<HandoffRequest> get activeHandoffs =>
-      handoffs.where((h) => h.isActive).toList()..sort(
-        (a, b) => a.isOpen != b.isOpen
-            ? (a.isOpen ? -1 : 1)
-            : a.createdAt.compareTo(b.createdAt),
-      );
-  int get openHandoffCount => handoffs.where((h) => h.isOpen).length;
-
   String? assignedTo(String studentId) => _assigned[studentId];
-
-  PeerFacilitator? peer(String userId) {
-    for (final p in peers) {
-      if (p.userId == userId) return p;
-    }
-    return null;
-  }
 
   List<WorkHours> get myHours =>
       hours.where((h) => h.counselorId == me).toList()..sort(
@@ -81,8 +64,6 @@ class OfficeService extends ChangeNotifier {
     settings = const OfficeSettings();
     hours = [];
     blocks = [];
-    handoffs = [];
-    peers = [];
     counselors = [];
     _assigned = {};
     _failed.clear();
@@ -125,15 +106,6 @@ class OfficeService extends ChangeNotifier {
     listen(
       'counselor_blocks',
       (rows) => blocks = rows.map(BlockedTime.fromRow).toList(),
-    );
-    listen(
-      'handoff_requests',
-      (rows) => handoffs = rows.map(HandoffRequest.fromRow).toList(),
-    );
-    listen(
-      'peer_facilitators',
-      (rows) => peers = rows.map(PeerFacilitator.fromRow).toList(),
-      key: const ['user_id'],
     );
     listen(
       'student_assignments',
@@ -200,6 +172,17 @@ class OfficeService extends ChangeNotifier {
   }
 
   // ------------------------------------------------------- out of office
+  /// Added to every automatic reply, so students always get it.
+  static final contactsFooter =
+      '\n\nIf you need help right now:\n'
+      '${CrisisContacts.all.where((c) => c.phone != null).map((c) => '• ${c.label}: ${c.phone}').join('\n')}';
+
+  /// The reply as the counselor wrote it, without [contactsFooter].
+  String get awayMessage {
+    final at = settings.message.indexOf('\n\nIf you need help right now:');
+    return at == -1 ? settings.message : settings.message.substring(0, at);
+  }
+
   Future<void> saveOutOfOffice({
     required bool on,
     required String message,
@@ -210,25 +193,14 @@ class OfficeService extends ChangeNotifier {
       {'id': 1},
       {
         'out_of_office': on,
-        'ooo_message': message.trim(),
+        'ooo_message': message.trim().isEmpty
+            ? ''
+            : message.trim() + contactsFooter,
         'ooo_until': until?.toUtc().toIso8601String(),
         'updated_by': _requireMe(),
       },
     );
     if (changed.isEmpty) throw Exception('Settings could not be saved.');
-  }
-
-  // ----------------------------------------------------- talk to a human
-  /// Returns false when another counselor already took it, or the student
-  /// went back to Kai.
-  Future<bool> acceptHandoff(String id) async => (await _db.update(
-    'handoff_requests',
-    {'id': id, 'status': 'open'},
-    {'status': 'accepted', 'accepted_by': _requireMe()},
-  )).isNotEmpty;
-
-  Future<void> closeHandoff(String id) async {
-    await _db.update('handoff_requests', {'id': id}, {'status': 'closed'});
   }
 
   // --------------------------------------------- assignment and referral
@@ -268,20 +240,6 @@ class OfficeService extends ChangeNotifier {
             rows.map(Referral.fromRow).toList()
               ..sort((a, b) => b.createdAt.compareTo(a.createdAt)),
       );
-
-  // --------------------------------------------------------------- peers
-  Future<void> setPeer(
-    String userId, {
-    required bool active,
-    required String name,
-    String? bio,
-  }) => _db.upsert('peer_facilitators', {
-    'user_id': userId,
-    'display_name': name, // the server uses the profile name instead
-    'active': active,
-    'added_by': _requireMe(),
-    'bio': ?bio?.trim(),
-  }, onConflict: 'user_id');
 
   // --------------------------------------------------------- alert history
   /// Newest first.

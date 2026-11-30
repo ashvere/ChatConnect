@@ -113,7 +113,6 @@ class _ReportsScreenState extends State<ReportsScreen> {
                       _Line(switch (s) {
                         CrisisSource.keyword => 'From crisis keywords',
                         CrisisSource.ai => 'Flagged by Kai',
-                        CrisisSource.peer => 'From Peer Facilitators',
                       }, '${r.alertsBySource[s]}'),
                   ],
                 ),

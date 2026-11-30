@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:home_widget/home_widget.dart';
-import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:provider/provider.dart';
 
 import '../screens/appointment/appointment_screen.dart';
@@ -15,10 +14,7 @@ import '../screens/dashboard/dashboard_screen.dart';
 import '../screens/insights/insights_screen.dart';
 import '../screens/journal/journal_screen.dart';
 import '../screens/chat/messages_screen.dart';
-import '../screens/chat/office_notice.dart';
-import '../screens/chat/peers_screen.dart';
 import '../screens/chat/thread_chat_screen.dart';
-import '../screens/chat/widgets/sos_overlay.dart';
 import '../services/counselor_chat_repository.dart';
 import '../screens/kai_hub/kai_hub_screen.dart';
 import '../screens/login/login_screen.dart';
@@ -33,9 +29,7 @@ import '../services/auth_service.dart';
 import '../services/home_widget_service.dart';
 import '../services/mood_service.dart';
 import '../services/reminder_service.dart';
-import '../services/student_support_service.dart';
 import '../services/terms_consent.dart';
-import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../widgets/breathing_exercise.dart';
 
@@ -117,65 +111,9 @@ GoRouter buildAppRouter(AuthService authService, TermsConsent termsConsent) {
                   title: 'WVSU Guidance Office',
                   subtitle: 'Counselors reply during office hours',
                   onBack: () => context.go('/chat'),
-                  checkCrisis: true,
-                  notice: const OfficeNotice(),
                 );
               }
               return ChatScreen(sessionId: sessionId);
-            },
-          ),
-          GoRoute(
-            path: '/peers',
-            builder: (context, state) => const PeersScreen(),
-          ),
-          GoRoute(
-            path: '/peers/:threadId',
-            builder: (context, state) {
-              final id = state.pathParameters['threadId']!;
-              final support = context.watch<StudentSupportService>();
-              final thread = support.peerThread(id);
-              final iAmPeer = thread != null && thread.peerId == support.me;
-              return ThreadChatScreen(
-                key: ValueKey(id),
-                threadId: id,
-                repository: context.read<PeerChatRepository>(),
-                title: iAmPeer
-                    ? thread.studentName
-                    : thread?.peerName ?? 'Peer Facilitator',
-                subtitle: iAmPeer
-                    ? 'Student'
-                    : 'Peer Facilitator · not a counselor',
-                onBack: () => context.go('/peers'),
-                checkCrisis: !iAmPeer,
-                onConnectCounselor: () =>
-                    context.go('/chat/$counselorSessionId'),
-                emptyText: iAmPeer
-                    ? 'No messages yet.'
-                    : 'Say hello to start. Your Peer Facilitator is a fellow '
-                          'student, not a counselor.\n\nIf you are in danger '
-                          'right now, use SOS instead.',
-                headerAction: iAmPeer
-                    ? IconButton(
-                        tooltip: 'Alert the Guidance Office',
-                        onPressed: () => escalatePeerChat(context, id),
-                        icon: const Icon(
-                          PhosphorIconsFill.warningCircle,
-                          color: AppColors.error,
-                        ),
-                      )
-                    : IconButton(
-                        tooltip: 'Emergency SOS',
-                        onPressed: () => SosOverlay.show(
-                          context,
-                          onConnectCounselor: () =>
-                              context.go('/chat/$counselorSessionId'),
-                        ),
-                        icon: const Icon(
-                          PhosphorIconsFill.firstAidKit,
-                          color: AppColors.error,
-                        ),
-                      ),
-              );
             },
           ),
           GoRoute(
