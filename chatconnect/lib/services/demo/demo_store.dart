@@ -5,11 +5,15 @@ import 'package:flutter/foundation.dart';
 import '../../models/appointment.dart';
 import '../../models/counselor_thread.dart';
 import '../../models/crisis_alert.dart';
+import '../../models/office.dart';
+import '../../models/session_note.dart';
 import '../../models/user_profile.dart';
 import '../auth_service.dart';
 import '../counselor_chat_repository.dart';
 import '../counselor_service.dart';
 import '../crisis_alert_reporter.dart';
+import '../session_notes_repository.dart';
+import '../table_store.dart';
 
 /// Offline demo data for the counselor side, kept in memory while the app
 /// runs (used when Supabase isn't configured). Lets you show the full flow
@@ -28,6 +32,10 @@ class DemoStore extends ChangeNotifier {
   final alerts = <CrisisAlert>[];
   final appointments = <Appointment>[];
   final threads = <CounselorThread>[];
+  final notes = <SessionNote>[];
+
+  /// Tables behind OfficeService and StudentSupportService.
+  late final tables = MemoryTableStore(onRpc: _rpc);
   final _messages = <String, List<ThreadMessage>>{};
 
   final _changes = StreamController<void>.broadcast();
@@ -36,6 +44,87 @@ class DemoStore extends ChangeNotifier {
   String _id(String prefix) => '$prefix-${_nextId++}';
 
   UserProfile get counselor => profiles[counselorId]!;
+
+  /// Stand-ins for the database functions.
+  Future<dynamic> _rpc(String name, Row params) async {
+    final me = tables.uid;
+    switch (name) {
+      case 'close_my_handoff':
+        for (final r in tables.rows('handoff_requests').toList()) {
+          if (r['student_id'] == me && r['status'] != 'closed') {
+            await tables.update(
+              'handoff_requests',
+              {'id': r['id']},
+              {'status': 'closed'},
+            );
+          }
+        }
+      case 'peer_escalate':
+        final t = (await tables.select(
+          'peer_threads',
+          match: {'id': params['p_thread'] as String},
+        )).first;
+        addAlert(
+          t['student_id'] as String,
+          CrisisSource.peer,
+          params['p_note'] as String,
+        );
+      case 'available_slots':
+        return _availableSlots(DateTime.parse(params['p_day'] as String));
+    }
+    return null;
+  }
+
+  Map<String, dynamic> _availableSlots(DateTime day) {
+    final hours = tables.rows('counselor_hours').map(WorkHours.fromRow);
+    final blocks = tables.rows('counselor_blocks').map(BlockedTime.fromRow);
+    final slots = <DateTime>{};
+    for (final h in hours.where((h) => h.weekday == day.weekday)) {
+      for (var m = h.startMin; m + 45 <= h.endMin; m += 45) {
+        final s = DateTime(day.year, day.month, day.day, 0, m);
+        final end = s.add(Appointment.sessionLength);
+        final busy =
+            blocks.any(
+              (b) =>
+                  b.counselorId == h.counselorId &&
+                  b.start.isBefore(end) &&
+                  b.end.isAfter(s),
+            ) ||
+            appointments.any(
+              (a) =>
+                  a.handledBy == h.counselorId &&
+                  a.status == AppointmentStatus.confirmed &&
+                  a.preferredDate.isBefore(end) &&
+                  a.preferredDate.add(Appointment.sessionLength).isAfter(s),
+            );
+        if (!busy && s.isAfter(DateTime.now())) slots.add(s);
+      }
+    }
+    return {
+      'configured': hours.isNotEmpty,
+      'slots': [for (final s in slots.toList()..sort()) s.toIso8601String()],
+    };
+  }
+
+  /// Keeps the report tables in step with the lists.
+  void _mirror(CrisisAlert a) => tables.upsert('crisis_alerts', {
+    'id': a.id,
+    'student_id': a.studentId,
+    'source': a.source.name,
+    'status': a.status.dbValue,
+    'created_at': a.createdAt.toIso8601String(),
+  }, onConflict: 'id');
+
+  void _mirrorAppointment(Appointment a) => tables.upsert('appointments', {
+    'id': a.id,
+    'student_id': a.userId,
+    'type': a.type.name,
+    'subject': a.subject,
+    'status': a.status.name,
+    'outcome': a.outcome?.dbValue,
+    'preferred_at': a.preferredDate.toIso8601String(),
+    'created_at': a.createdAt.toIso8601String(),
+  }, onConflict: 'id');
 
   void _changed() {
     notifyListeners();
@@ -60,13 +149,41 @@ class DemoStore extends ChangeNotifier {
         excerpt: excerpt,
       ),
     );
+    _mirror(alerts.first);
     _changed();
   }
 
-  void updateAlert(String id, CrisisAlertStatus status, String? note) {
+  bool claimAlert(String id, String me, {bool takeOver = false}) {
+    final a = alerts.firstWhere((a) => a.id == id);
+    if (a.handledBy != null && !takeOver) return false;
+    updateAlert(
+      id,
+      a.status == CrisisAlertStatus.newAlert
+          ? CrisisAlertStatus.acknowledged
+          : a.status,
+      null,
+      me: me,
+      takeOver: true,
+    );
+    return true;
+  }
+
+  void updateAlert(
+    String id,
+    CrisisAlertStatus status,
+    String? note, {
+    String? me,
+    bool takeOver = false,
+  }) {
     final i = alerts.indexWhere((a) => a.id == id);
     if (i == -1) return;
     final a = alerts[i];
+    tables.add('crisis_alert_events', {
+      'alert_id': id,
+      'actor_id': me,
+      'status': status.dbValue,
+      if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+    });
     alerts[i] = CrisisAlert(
       id: a.id,
       studentId: a.studentId,
@@ -77,13 +194,16 @@ class DemoStore extends ChangeNotifier {
       counselorNote: (note != null && note.trim().isNotEmpty)
           ? note.trim()
           : a.counselorNote,
+      handledBy: takeOver ? me : a.handledBy ?? me,
     );
+    _mirror(alerts[i]);
     _changed();
   }
 
   // ------------------------------------------------------- appointments
   void addAppointment(Appointment a) {
     appointments.insert(0, a);
+    _mirrorAppointment(a);
     _changed();
   }
 
@@ -95,6 +215,8 @@ class DemoStore extends ChangeNotifier {
     String? note, {
     String? meetLink,
     String? calendarEventLink,
+    String? calendarEventId,
+    String? handledBy,
   }) {
     final i = appointments.indexWhere((a) => a.id == id);
     if (i == -1) return;
@@ -105,7 +227,75 @@ class DemoStore extends ChangeNotifier {
           : null,
       meetLink: meetLink,
       calendarEventLink: calendarEventLink,
+      calendarEventId: calendarEventId,
+      handledBy: handledBy,
     );
+    _mirrorAppointment(appointments[i]);
+    _changed();
+  }
+
+  void setOutcome(String id, AppointmentOutcome outcome) {
+    final i = appointments.indexWhere((a) => a.id == id);
+    if (i == -1) return;
+    appointments[i] = appointments[i].copyWith(outcome: outcome);
+    _mirrorAppointment(appointments[i]);
+    _changed();
+  }
+
+  void rescheduleAppointment(String id, DateTime start, String? note) {
+    final i = appointments.indexWhere((a) => a.id == id);
+    if (i == -1) return;
+    appointments[i] = appointments[i].copyWith(
+      preferredDate: start,
+      counselorNote: (note != null && note.trim().isNotEmpty)
+          ? note.trim()
+          : null,
+    );
+    _changed();
+  }
+
+  // -------------------------------------------------------------- notes
+  Stream<List<SessionNote>> watchNotes(String studentId) async* {
+    List<SessionNote> current() =>
+        notes.where((n) => n.studentId == studentId).toList()
+          ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    yield current();
+    await for (final _ in _changes.stream) {
+      yield current();
+    }
+  }
+
+  void addNote(
+    String studentId,
+    String authorId,
+    String body, {
+    String? appointmentId,
+    DateTime? at,
+  }) {
+    final now = at ?? DateTime.now();
+    notes.add(
+      SessionNote(
+        id: _id('note'),
+        studentId: studentId,
+        appointmentId: appointmentId,
+        authorId: authorId,
+        body: body.trim(),
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    _changed();
+  }
+
+  void updateNote(String id, String body) {
+    final i = notes.indexWhere((n) => n.id == id);
+    if (i == -1) return;
+    notes[i] = notes[i].copyWith(body: body.trim(), updatedAt: DateTime.now());
+    _changed();
+  }
+
+  void deleteNote(String id) {
+    notes.removeWhere((n) => n.id == id);
     _changed();
   }
 
@@ -135,6 +325,59 @@ class DemoStore extends ChangeNotifier {
     }
   }
 
+  Stream<CounselorThread?> watchThread(String threadId) async* {
+    CounselorThread? find() {
+      for (final t in threads) {
+        if (t.id == threadId) return t;
+      }
+      return null;
+    }
+
+    yield find();
+    await for (final _ in _changes.stream) {
+      yield find();
+    }
+  }
+
+  void markRead(String threadId, {required bool byCounselor}) {
+    final i = threads.indexWhere((t) => t.id == threadId);
+    if (i == -1) return;
+    final t = threads[i];
+    final now = DateTime.now();
+    threads[i] = CounselorThread(
+      id: t.id,
+      studentId: t.studentId,
+      lastMessageAt: t.lastMessageAt,
+      lastMessagePreview: t.lastMessagePreview,
+      lastSenderId: t.lastSenderId,
+      studentReadAt: byCounselor ? t.studentReadAt : now,
+      counselorReadAt: byCounselor ? now : t.counselorReadAt,
+    );
+    _changed();
+  }
+
+  /// The automatic out-of-office reply, at most once every 4 hours.
+  void _autoReply(String threadId, DateTime at) {
+    final rows = tables.rows('office_settings');
+    if (rows.isEmpty) return;
+    final s = OfficeSettings.fromRow(rows.first);
+    final list = _messages[threadId]!;
+    final recently = list.any(
+      (m) => m.isAuto && at.difference(m.createdAt).inHours < 4,
+    );
+    if (!s.isAway(at) || recently) return;
+    list.add(
+      ThreadMessage(
+        id: _id('msg'),
+        threadId: threadId,
+        senderId: rows.first['updated_by'] as String? ?? counselorId,
+        body: s.message,
+        createdAt: at.add(const Duration(milliseconds: 1)),
+        isAuto: true,
+      ),
+    );
+  }
+
   void send(String threadId, String senderId, String body, {DateTime? at}) {
     final now = at ?? DateTime.now();
     (_messages[threadId] ??= []).add(
@@ -157,8 +400,11 @@ class DemoStore extends ChangeNotifier {
           lastMessageAt: now,
           lastMessagePreview: body.length > 140 ? body.substring(0, 140) : body,
           lastSenderId: senderId,
+          studentReadAt: t.studentReadAt,
+          counselorReadAt: t.counselorReadAt,
         ),
       );
+      if (senderId == t.studentId) _autoReply(threadId, now);
     }
     _changed();
   }
@@ -177,6 +423,14 @@ class DemoStore extends ChangeNotifier {
         studentId: '',
         course: 'WVSU Guidance Office',
         email: 'counselor@demo',
+        role: UserRole.counselor,
+      ),
+      UserProfile(
+        id: 'demo-counselor-2',
+        fullName: 'Mr. Paolo Lim',
+        studentId: '',
+        course: 'WVSU Guidance Office',
+        email: 'counselor2@demo',
         role: UserRole.counselor,
       ),
       UserProfile(
@@ -220,6 +474,7 @@ class DemoStore extends ChangeNotifier {
         studentId: 'demo-s2',
         source: CrisisSource.ai,
         status: CrisisAlertStatus.acknowledged,
+        handledBy: 'demo-counselor-2',
         createdAt: ago(const Duration(hours: 3)),
         excerpt:
             "Everything is piling up and I haven't slept properly in days. "
@@ -254,7 +509,69 @@ class DemoStore extends ChangeNotifier {
         preferredDate: at(2, 14),
         createdAt: ago(const Duration(days: 1)),
       ),
+      // A session that already happened, for history and the calendar.
+      Appointment(
+        id: 'appt-past-1',
+        userId: 'demo-s2',
+        type: AppointmentType.personal,
+        subject: 'Trouble sleeping before exams',
+        preferredDate: at(-6, 9),
+        createdAt: ago(const Duration(days: 9)),
+        status: AppointmentStatus.confirmed,
+        handledBy: counselorId,
+        meetLink: 'https://meet.google.com/',
+      ),
     ]);
+    alerts.forEach(_mirror);
+    appointments.forEach(_mirrorAppointment);
+    for (final p in profiles.values.where((p) => p.isCounselor)) {
+      tables.add('profiles', {
+        'id': p.id,
+        'full_name': p.fullName,
+        'email': p.email,
+        'role': 'counselor',
+      });
+    }
+    tables.add('crisis_alert_events', {
+      'alert_id': alerts.last.id,
+      'actor_id': 'demo-counselor-2',
+      'status': 'acknowledged',
+      'created_at': ago(
+        const Duration(hours: 2, minutes: 45),
+      ).toIso8601String(),
+    });
+    tables.add('office_settings', {
+      'id': 1,
+      'out_of_office': false,
+      'ooo_message': '',
+      'ooo_until': null,
+      'updated_by': null,
+    });
+    tables.add('handoff_requests', {
+      'student_id': 'demo-s3',
+      'status': 'open',
+      'created_at': ago(const Duration(minutes: 5)).toIso8601String(),
+    });
+    tables.add('student_assignments', {
+      'student_id': 'demo-s2',
+      'counselor_id': counselorId,
+    });
+    tables.add('peer_facilitators', {
+      'user_id': 'demo-s3',
+      'display_name': 'Ana Reyes',
+      'bio': 'BS Psychology. Happy to listen about school and adjusting.',
+      'active': true,
+    });
+
+    addNote(
+      'demo-s2',
+      counselorId,
+      'First session. Reports 4–5 hours of sleep during exam weeks, worries '
+          'about thesis deadlines. No safety concerns raised. Agreed to try '
+          'a fixed wind-down routine and check in next week.',
+      appointmentId: 'appt-past-1',
+      at: at(-6, 10),
+    );
 
     final t2 = threadIdForStudent('demo-s2');
     send(
@@ -275,17 +592,21 @@ class DemoStore extends ChangeNotifier {
 
   @override
   void dispose() {
+    tables.dispose();
     _changes.close();
     super.dispose();
   }
 }
 
 class DemoCounselorService extends CounselorService {
-  DemoCounselorService(this._store) {
+  DemoCounselorService(this._store, this._auth) {
     _store.addListener(notifyListeners);
   }
 
   final DemoStore _store;
+  final AuthService _auth;
+
+  String get _me => _auth.currentUser?.id ?? DemoStore.counselorId;
 
   @override
   List<CrisisAlert> get alerts => _store.alerts;
@@ -297,11 +618,29 @@ class DemoCounselorService extends CounselorService {
   UserProfile? student(String id) => _store.profiles[id];
 
   @override
+  List<UserProfile> get roster =>
+      _store.profiles.values.where((p) => p.role == UserRole.student).toList()
+        ..sort((a, b) => a.fullName.compareTo(b.fullName));
+
+  @override
+  Future<void> refreshRoster() async {}
+
+  @override
   Future<void> updateAlert(
     String alertId,
     CrisisAlertStatus status, {
     String? note,
-  }) async => _store.updateAlert(alertId, status, note);
+  }) async => _store.updateAlert(alertId, status, note, me: _me);
+
+  @override
+  Future<bool> claimAlert(String alertId, {bool takeOver = false}) async =>
+      _store.claimAlert(alertId, _me, takeOver: takeOver);
+
+  @override
+  Future<void> setOutcome(
+    String appointmentId,
+    AppointmentOutcome outcome,
+  ) async => _store.setOutcome(appointmentId, outcome);
 
   @override
   Future<void> decideAppointment(
@@ -310,13 +649,31 @@ class DemoCounselorService extends CounselorService {
     String? note,
     String? meetLink,
     String? calendarEventLink,
+    String? calendarEventId,
   }) async => _store.decideAppointment(
     appointmentId,
     status,
     note,
     meetLink: meetLink,
     calendarEventLink: calendarEventLink,
+    calendarEventId: calendarEventId,
+    handledBy: _me,
   );
+
+  @override
+  Future<void> rescheduleAppointment(
+    String appointmentId,
+    DateTime start, {
+    String? note,
+  }) async => _store.rescheduleAppointment(appointmentId, start, note);
+
+  @override
+  Future<void> cancelAppointment(String appointmentId, {String? note}) async =>
+      _store.decideAppointment(
+        appointmentId,
+        AppointmentStatus.cancelled,
+        note,
+      );
 
   @override
   void dispose() {
@@ -325,7 +682,7 @@ class DemoCounselorService extends CounselorService {
   }
 }
 
-class DemoCounselorChatRepository implements CounselorChatRepository {
+class DemoCounselorChatRepository extends CounselorChatRepository {
   DemoCounselorChatRepository(this._store, this._auth);
 
   final DemoStore _store;
@@ -348,6 +705,16 @@ class DemoCounselorChatRepository implements CounselorChatRepository {
     if (me == null) throw Exception('Please log in again.');
     _store.send(threadId, me, body);
   }
+
+  @override
+  Stream<CounselorThread?> watchThread(String threadId) =>
+      _store.watchThread(threadId);
+
+  @override
+  Future<void> markRead(String threadId) async => _store.markRead(
+    threadId,
+    byCounselor: _auth.currentUser?.isCounselor ?? false,
+  );
 }
 
 class DemoCrisisAlertReporter extends CrisisAlertReporter {
@@ -360,9 +727,42 @@ class DemoCrisisAlertReporter extends CrisisAlertReporter {
   Future<void> save({
     required CrisisSource source,
     required String excerpt,
+    required String ref,
   }) async {
     final me = _auth.currentUser;
     if (me == null) return;
     _store.addAlert(me.id, source, excerpt);
   }
+}
+
+class DemoSessionNotesRepository implements SessionNotesRepository {
+  DemoSessionNotesRepository(this._store, this._auth);
+
+  final DemoStore _store;
+  final AuthService _auth;
+
+  @override
+  String? get currentUserId => _auth.currentUser?.id;
+
+  @override
+  Stream<List<SessionNote>> watch(String studentId) =>
+      _store.watchNotes(studentId);
+
+  @override
+  Future<void> add({
+    required String studentId,
+    required String body,
+    String? appointmentId,
+  }) async {
+    final me = currentUserId;
+    if (me == null) throw Exception('Please sign in again.');
+    _store.addNote(studentId, me, body, appointmentId: appointmentId);
+  }
+
+  @override
+  Future<void> update(String noteId, String body) async =>
+      _store.updateNote(noteId, body);
+
+  @override
+  Future<void> delete(String noteId) async => _store.deleteNote(noteId);
 }

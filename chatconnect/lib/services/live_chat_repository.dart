@@ -18,7 +18,11 @@ import 'chat_repository.dart';
 /// integration yet, and a real counselor isn't watching the chat live the
 /// way Kai is.
 class LiveChatRepository implements ChatRepository {
-  LiveChatRepository({this.includeOfflineCounselor = true});
+  LiveChatRepository({this.includeOfflineCounselor = true, this.accessToken});
+
+  /// The student's sign-in token, sent so the backend can raise a crisis
+  /// alert as that student. Null in the offline demo.
+  final String? Function()? accessToken;
 
   /// False when Supabase is on: the real Guidance Office chat replaces the
   /// canned "Ms. Aurine" stand-in in the recent-conversations list.
@@ -110,6 +114,7 @@ class LiveChatRepository implements ChatRepository {
   Future<ChatMessage> sendMessage({
     required String sessionId,
     required String text,
+    String? alertRef,
   }) async {
     final history = _messagesBySession.putIfAbsent(sessionId, () => []);
     history.add(
@@ -141,7 +146,11 @@ class LiveChatRepository implements ChatRepository {
         createdAt: DateTime.now(),
       );
     } else {
-      reply = await _askKai(sessionId: sessionId, history: history);
+      reply = await _askKai(
+        sessionId: sessionId,
+        history: history,
+        alertRef: alertRef,
+      );
     }
 
     history.add(reply);
@@ -151,6 +160,7 @@ class LiveChatRepository implements ChatRepository {
   Future<ChatMessage> _askKai({
     required String sessionId,
     required List<ChatMessage> history,
+    String? alertRef,
   }) async {
     final priorTurns = history
         .take(
@@ -172,11 +182,16 @@ class LiveChatRepository implements ChatRepository {
       final response = await http
           .post(
             Uri.parse('$_baseUrl/kai-chat'),
-            headers: {'Content-Type': 'application/json'},
+            headers: {
+              'Content-Type': 'application/json',
+              if (accessToken?.call() case final token?)
+                'Authorization': 'Bearer $token',
+            },
             body: jsonEncode({
               'session_id': sessionId,
               'message': history.last.text,
               'history': priorTurns,
+              'alert_ref': ?alertRef,
             }),
           )
           .timeout(const Duration(seconds: 30));

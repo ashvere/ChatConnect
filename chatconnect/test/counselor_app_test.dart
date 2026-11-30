@@ -66,12 +66,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Confirmed with a demo Meet link.'), findsOneWidget);
-    // Confirmed items move out of the pending list; show all to see it.
-    final showAll = find.textContaining('Show');
-    if (showAll.evaluate().isNotEmpty) {
-      await tester.tap(showAll.first);
-      await tester.pumpAndSettle();
-    }
-    expect(find.text('Join Google Meet'), findsOneWidget);
+    // Confirmed items move to the Accepted list.
+    await tester.tap(find.textContaining('Accepted ('));
+    await tester.pumpAndSettle();
+    expect(find.text('Join Google Meet'), findsWidgets);
   });
 }

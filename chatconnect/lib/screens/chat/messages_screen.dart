@@ -59,6 +59,23 @@ class MessagesScreen extends StatelessWidget {
                 ),
                 onTap: () => context.go('/chat/session-counselor-1'),
               ),
+              const SizedBox(height: 12),
+              _ChatOptionCard(
+                title: 'Peers',
+                subtitle: 'Fellow students who listen',
+                badge: 'Students',
+                badgeIcon: PhosphorIconsFill.usersThree,
+                badgeColor: AppColors.clayMintInk,
+                badgeContainerColor: AppColors.clayMint,
+                avatar: const CircleAvatar(
+                  backgroundColor: AppColors.clayMint,
+                  child: Icon(
+                    PhosphorIconsFill.usersThree,
+                    color: AppColors.clayMintInk,
+                  ),
+                ),
+                onTap: () => context.go('/peers'),
+              ),
               const SizedBox(height: 28),
               Text(
                 'RECENT CONVERSATIONS',

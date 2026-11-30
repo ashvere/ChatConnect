@@ -10,10 +10,12 @@ and safety behavior come from the system prompt below, sent with every request.
 
 import logging
 import os
+import uuid
 from typing import Literal
 
+import httpx
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException
+from fastapi import BackgroundTasks, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from google import genai
 from google.genai import types
@@ -43,6 +45,13 @@ MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
 # try to push Kai off-topic.
 MAX_MESSAGE_CHARS = 2000
 MAX_HISTORY_TURNS = 20
+
+# Optional: lets the backend raise the crisis alert itself, so it doesn't rely
+# on the student's phone alone. Uses the public anon key together with the
+# student's own sign-in token; the database checks the token and only lets a
+# student raise an alert about themselves. Never put the service_role key here.
+SUPABASE_URL = os.environ.get("SUPABASE_URL", "").rstrip("/")
+SUPABASE_ANON_KEY = os.environ.get("SUPABASE_ANON_KEY", "")
 
 client = genai.Client(api_key=API_KEY)
 
@@ -408,6 +417,8 @@ class ChatRequest(BaseModel):
     session_id: str
     message: str
     history: list[ChatTurn] = []
+    # The app reports a crisis under the same id, so only one alert is kept.
+    alert_ref: uuid.UUID | None = None
 
 
 class KaiStructuredReply(BaseModel):
@@ -487,13 +498,54 @@ def _parse_reply(response: types.GenerateContentResponse) -> KaiStructuredReply:
     return KaiStructuredReply.model_validate_json(response.text or "")
 
 
+def _raise_crisis_alert(token: str, alert_ref: uuid.UUID, message: str) -> None:
+    """Saves a crisis alert as the signed-in student.
+
+    Runs after the reply is sent, so it never delays the SOS screen. Logs the
+    outcome only, never the student's message or token.
+    """
+    for attempt in range(1, 4):
+        try:
+            res = httpx.post(
+                f"{SUPABASE_URL}/rest/v1/crisis_alerts",
+                headers={
+                    "apikey": SUPABASE_ANON_KEY,
+                    "Authorization": f"Bearer {token}",
+                    "Prefer": "return=minimal",
+                },
+                json={
+                    "source": "keyword",
+                    "excerpt": message[:500],
+                    "alert_ref": str(alert_ref),
+                },
+                timeout=10,
+            )
+        except httpx.HTTPError as e:
+            logger.warning(
+                "Crisis alert failed (attempt %d/3): %s", attempt, type(e).__name__
+            )
+            continue
+        # 409: the app already reported this one.
+        if res.is_success or res.status_code == 409:
+            return
+        logger.warning(
+            "Crisis alert refused (attempt %d/3): HTTP %d", attempt, res.status_code
+        )
+        if res.status_code < 500:
+            return  # e.g. an expired token; the app's own report still runs
+
+
 @app.get("/health")
 def health():
     return {"status": "ok", "model": MODEL}
 
 
 @app.post("/kai-chat", response_model=ChatResponse)
-def kai_chat(req: ChatRequest):
+def kai_chat(
+    req: ChatRequest,
+    background: BackgroundTasks,
+    authorization: str | None = Header(default=None),
+):
     message = req.message.strip()
     if not message:
         raise HTTPException(400, "message must not be empty")
@@ -501,9 +553,16 @@ def kai_chat(req: ChatRequest):
         raise HTTPException(400, f"message must be {MAX_MESSAGE_CHARS} characters or fewer")
 
     if _detect_crisis_keywords(message):
-        # TODO(Phase 4): fire the Guidance Counselor notification here too —
-        # this is the one place every hard crisis signal is guaranteed to
-        # pass through, regardless of what Gemini does with the same message.
+        # The app reports it too; alert_ref keeps it to one alert.
+        scheme, _, token = (authorization or "").partition(" ")
+        if (
+            SUPABASE_URL
+            and SUPABASE_ANON_KEY
+            and req.alert_ref
+            and scheme.lower() == "bearer"
+            and token
+        ):
+            background.add_task(_raise_crisis_alert, token, req.alert_ref, message)
         return ChatResponse(**SOS_FALLBACK)
 
     for attempt in range(1, GEMINI_ATTEMPTS + 1):

@@ -1,15 +1,24 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:provider/provider.dart';
 
 import '../screens/chat/thread_chat_screen.dart';
+import '../constants/counselor_quick_replies.dart';
+import '../screens/counselor/calendar_screen.dart';
 import '../screens/counselor/counselor_chats_screen.dart';
 import '../screens/counselor/counselor_inbox_screen.dart';
 import '../screens/counselor/counselor_login_screen.dart';
 import '../screens/counselor/counselor_shell.dart';
+import '../screens/counselor/reports_screen.dart';
+import '../screens/counselor/settings_screen.dart';
 import '../screens/counselor/staff_id_screen.dart';
+import '../screens/counselor/student_profile_screen.dart';
+import '../screens/counselor/students_screen.dart';
 import '../services/auth_service.dart';
 import '../services/counselor_service.dart';
+import '../services/office_service.dart';
+import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 
 /// Routes for the Guidance Office web app (lib/main_counselor.dart).
@@ -50,6 +59,29 @@ GoRouter buildCounselorRouter(AuthService authService) {
             builder: (context, state) => const CounselorChatsScreen(),
           ),
           GoRoute(
+            path: '/counselor/students',
+            builder: (context, state) => const StudentsScreen(),
+          ),
+          GoRoute(
+            path: '/counselor/students/:id',
+            builder: (context, state) => StudentProfileScreen(
+              key: ValueKey(state.pathParameters['id']),
+              studentId: state.pathParameters['id']!,
+            ),
+          ),
+          GoRoute(
+            path: '/counselor/calendar',
+            builder: (context, state) => const CounselorCalendarScreen(),
+          ),
+          GoRoute(
+            path: '/counselor/reports',
+            builder: (context, state) => const ReportsScreen(),
+          ),
+          GoRoute(
+            path: '/counselor/settings',
+            builder: (context, state) => const CounselorSettingsScreen(),
+          ),
+          GoRoute(
             path: '/counselor/chats/:threadId',
             builder: (context, state) {
               final studentId = state.uri.queryParameters['student'];
@@ -57,7 +89,26 @@ GoRouter buildCounselorRouter(AuthService authService) {
               final student = studentId == null
                   ? null
                   : service.student(studentId);
+              if (studentId != null) {
+                context.read<OfficeService>().logAccess(
+                  studentId,
+                  'Opened chat',
+                );
+              }
               return ThreadChatScreen(
+                key: ValueKey(state.pathParameters['threadId']),
+                quickReplies: counselorQuickReplies,
+                headerAction: studentId == null
+                    ? null
+                    : IconButton(
+                        tooltip: 'Student profile',
+                        onPressed: () =>
+                            context.go('/counselor/students/$studentId'),
+                        icon: const Icon(
+                          PhosphorIconsFill.user,
+                          color: AppColors.primary,
+                        ),
+                      ),
                 threadId: state.pathParameters['threadId'],
                 title: studentId == null
                     ? 'Student'

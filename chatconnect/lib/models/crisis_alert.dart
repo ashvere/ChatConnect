@@ -6,6 +6,19 @@ enum CrisisSource {
 
   /// Gemini's own is_crisis judgment. Softer signal.
   ai,
+
+  /// A Peer Facilitator is worried about the student.
+  peer;
+
+  String get label => switch (this) {
+    CrisisSource.keyword => 'Crisis keyword · SOS shown',
+    CrisisSource.ai => 'Kai flagged possible crisis',
+    CrisisSource.peer => 'Peer Facilitator is worried',
+  };
+
+  /// Hard signals: shown first, and the alert sound repeats until someone
+  /// takes them.
+  bool get isUrgent => this != CrisisSource.ai;
 }
 
 enum CrisisAlertStatus { newAlert, acknowledged, contacted, resolved }
@@ -35,6 +48,7 @@ class CrisisAlert {
     required this.createdAt,
     this.excerpt,
     this.counselorNote,
+    this.handledBy,
   });
 
   final String id;
@@ -47,6 +61,9 @@ class CrisisAlert {
   final String? excerpt;
   final String? counselorNote;
 
+  /// The counselor who took this alert, or null if nobody has yet.
+  final String? handledBy;
+
   bool get isOpen => status != CrisisAlertStatus.resolved;
 
   factory CrisisAlert.fromRow(Map<String, dynamic> row) {
@@ -58,6 +75,7 @@ class CrisisAlert {
       createdAt: DateTime.parse(row['created_at'] as String).toLocal(),
       excerpt: row['excerpt'] as String?,
       counselorNote: row['counselor_note'] as String?,
+      handledBy: row['handled_by'] as String?,
     );
   }
 }

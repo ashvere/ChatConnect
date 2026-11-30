@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
+import '../../../constants/crisis_contacts.dart';
 import '../../../theme/app_colors.dart';
 
 /// Shown when a message is flagged as a crisis alert. Deliberately cannot be
@@ -206,9 +207,7 @@ class _CollapsedView extends StatelessWidget {
   }
 }
 
-/// TODO(product): replace with WVSU Guidance Office's actual verified crisis
-/// contact info before this ships to real users — do not launch with a
-/// placeholder number here.
+/// The Guidance Office number, from [CrisisContacts].
 class _CrisisContactStrip extends StatelessWidget {
   const _CrisisContactStrip();
 
@@ -220,18 +219,19 @@ class _CrisisContactStrip extends StatelessWidget {
         color: AppColors.surface.withValues(alpha: 0.6),
         borderRadius: BorderRadius.circular(12),
       ),
-      child: const Row(
+      child: Row(
         children: [
-          Icon(
+          const Icon(
             PhosphorIconsFill.phoneCall,
             size: 16,
             color: AppColors.tertiary,
           ),
-          SizedBox(width: 8),
+          const SizedBox(width: 8),
           Expanded(
             child: Text(
-              'WVSU Guidance Office crisis line: [contact info pending]',
-              style: TextStyle(
+              '${CrisisContacts.guidanceOffice.label}: '
+              '${CrisisContacts.guidanceOffice.phone}',
+              style: const TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w700,
                 color: AppColors.tertiary,

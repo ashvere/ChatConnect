@@ -6,6 +6,8 @@ class CounselorThread {
     required this.lastMessageAt,
     this.lastMessagePreview,
     this.lastSenderId,
+    this.studentReadAt,
+    this.counselorReadAt,
   });
 
   final String id;
@@ -13,6 +15,10 @@ class CounselorThread {
   final DateTime lastMessageAt;
   final String? lastMessagePreview;
   final String? lastSenderId;
+
+  /// When each side last opened the chat (for "Seen").
+  final DateTime? studentReadAt;
+  final DateTime? counselorReadAt;
 
   /// True when the student sent the latest message (a counselor owes a reply).
   bool get awaitingCounselor =>
@@ -25,9 +31,14 @@ class CounselorThread {
       lastMessageAt: DateTime.parse(row['last_message_at'] as String).toLocal(),
       lastMessagePreview: row['last_message_preview'] as String?,
       lastSenderId: row['last_sender_id'] as String?,
+      studentReadAt: _date(row['student_read_at']),
+      counselorReadAt: _date(row['counselor_read_at']),
     );
   }
 }
+
+DateTime? _date(Object? v) =>
+    v == null ? null : DateTime.parse(v as String).toLocal();
 
 class ThreadMessage {
   const ThreadMessage({
@@ -36,6 +47,7 @@ class ThreadMessage {
     required this.senderId,
     required this.body,
     required this.createdAt,
+    this.isAuto = false,
   });
 
   final String id;
@@ -44,6 +56,9 @@ class ThreadMessage {
   final String body;
   final DateTime createdAt;
 
+  /// The Guidance Office's automatic out-of-office reply.
+  final bool isAuto;
+
   factory ThreadMessage.fromRow(Map<String, dynamic> row) {
     return ThreadMessage(
       id: row['id'] as String,
@@ -51,6 +66,7 @@ class ThreadMessage {
       senderId: row['sender_id'] as String,
       body: row['body'] as String,
       createdAt: DateTime.parse(row['created_at'] as String).toLocal(),
+      isAuto: row['is_auto'] as bool? ?? false,
     );
   }
 }

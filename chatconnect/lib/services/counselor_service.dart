@@ -24,6 +24,18 @@ abstract class CounselorService extends ChangeNotifier {
 
   UserProfile? student(String id);
 
+  /// Every student account, A–Z by name. Loaded when a counselor signs in;
+  /// call [refreshRoster] to reload.
+  List<UserProfile> get roster;
+  Future<void> refreshRoster();
+
+  /// Makes sure [student] can return these profiles (e.g. note authors).
+  void ensureProfiles(Iterable<String> ids) {}
+
+  /// Takes ownership of an alert (and acknowledges it if it was new).
+  /// Returns false if another counselor already took it, unless [takeOver].
+  Future<bool> claimAlert(String alertId, {bool takeOver = false});
+
   Future<void> updateAlert(
     String alertId,
     CrisisAlertStatus status, {
@@ -38,7 +50,47 @@ abstract class CounselorService extends ChangeNotifier {
     String? note,
     String? meetLink,
     String? calendarEventLink,
+    String? calendarEventId,
   });
+
+  /// Moves a session to [start]. [note] is shown to the student.
+  Future<void> rescheduleAppointment(
+    String appointmentId,
+    DateTime start, {
+    String? note,
+  });
+
+  /// Calls off a confirmed session. [note] is shown to the student.
+  Future<void> cancelAppointment(String appointmentId, {String? note});
+
+  /// Records how a confirmed session turned out.
+  Future<void> setOutcome(String appointmentId, AppointmentOutcome outcome);
+
+  /// [counselorId]'s confirmed session that overlaps one starting at
+  /// [start], if any. The database refuses the overlap too.
+  Appointment? conflict(
+    String counselorId,
+    DateTime start, {
+    String? exceptId,
+  }) {
+    final end = start.add(Appointment.sessionLength);
+    for (final a in appointments) {
+      if (a.id == exceptId ||
+          a.status != AppointmentStatus.confirmed ||
+          a.handledBy != counselorId) {
+        continue;
+      }
+      final aEnd = a.preferredDate.add(Appointment.sessionLength);
+      if (a.preferredDate.isBefore(end) && aEnd.isAfter(start)) return a;
+    }
+    return null;
+  }
+
+  /// A counselor's (or anyone's) name, for "handled by".
+  String personName(String? id, {String fallback = 'A counselor'}) {
+    final name = id == null ? '' : student(id)?.fullName ?? '';
+    return name.isEmpty ? fallback : name;
+  }
 
   String studentName(String id) {
     final name = student(id)?.fullName ?? '';
@@ -76,6 +128,7 @@ class SupabaseCounselorService extends CounselorService {
   List<CounselorThread> _threads = [];
   final _students = <String, UserProfile>{};
   final _loadingStudents = <String>{};
+  List<UserProfile> _roster = [];
   String? _error;
 
   @override
@@ -88,6 +141,31 @@ class SupabaseCounselorService extends CounselorService {
   String? get error => _error;
   @override
   UserProfile? student(String id) => _students[id];
+  @override
+  List<UserProfile> get roster => _roster;
+
+  @override
+  Future<void> refreshRoster() async {
+    if (!_active) return;
+    try {
+      final rows = await _client
+          .from('profiles')
+          .select()
+          .eq('role', 'student')
+          .order('full_name')
+          .limit(1000);
+      _roster = rows.map(UserProfile.fromRow).toList();
+      for (final p in _roster) {
+        _students[p.id] = p;
+      }
+      notifyListeners();
+    } catch (e) {
+      debugPrint('Could not load the student list: $e');
+    }
+  }
+
+  @override
+  void ensureProfiles(Iterable<String> ids) => _loadStudents(ids);
 
   void _onAuthChanged() {
     final shouldBeActive = _auth.currentUser?.isCounselor ?? false;
@@ -101,8 +179,12 @@ class SupabaseCounselorService extends CounselorService {
     _appointments = [];
     _threads = [];
     _students.clear();
+    _roster = [];
     _error = null;
-    if (_active) _subscribe();
+    if (_active) {
+      _subscribe();
+      refreshRoster();
+    }
     notifyListeners();
   }
 
@@ -118,10 +200,12 @@ class SupabaseCounselorService extends CounselorService {
           .from('crisis_alerts')
           .stream(primaryKey: ['id'])
           .order('created_at')
-          .limit(200)
+          .limit(1000)
           .listen((rows) {
             _alerts = rows.map(CrisisAlert.fromRow).toList();
-            _afterUpdate(_alerts.map((a) => a.studentId));
+            _afterUpdate([
+              for (final a in _alerts) ...[a.studentId, ?a.handledBy],
+            ]);
           }, onError: onError),
     );
     _subs.add(
@@ -129,10 +213,12 @@ class SupabaseCounselorService extends CounselorService {
           .from('appointments')
           .stream(primaryKey: ['id'])
           .order('created_at')
-          .limit(200)
+          .limit(1000)
           .listen((rows) {
             _appointments = rows.map(Appointment.fromRow).toList();
-            _afterUpdate(_appointments.map((a) => a.userId));
+            _afterUpdate([
+              for (final a in _appointments) ...[a.userId, ?a.handledBy],
+            ]);
           }, onError: onError),
     );
     _subs.add(
@@ -172,12 +258,47 @@ class SupabaseCounselorService extends CounselorService {
         final p = UserProfile.fromRow(row);
         _students[p.id] = p;
       }
-      notifyListeners();
+      // Nothing new: don't rebuild, which would ask for the same ids again.
+      if (rows.isNotEmpty) notifyListeners();
     } catch (e) {
       debugPrint('Could not load student profiles: $e');
     } finally {
       _loadingStudents.removeAll(missing);
     }
+  }
+
+  CrisisAlert? _alert(String id) {
+    for (final a in _alerts) {
+      if (a.id == id) return a;
+    }
+    return null;
+  }
+
+  @override
+  Future<bool> claimAlert(String alertId, {bool takeOver = false}) async {
+    final isNew = _alert(alertId)?.status == CrisisAlertStatus.newAlert;
+    var query = _client
+        .from('crisis_alerts')
+        .update({
+          'handled_by': _client.auth.currentUser?.id,
+          if (isNew) 'status': CrisisAlertStatus.acknowledged.dbValue,
+        })
+        .eq('id', alertId);
+    // Only one counselor can claim it, even if two press at once.
+    if (!takeOver) query = query.isFilter('handled_by', null);
+    final rows = await query.select('id');
+    return rows.isNotEmpty;
+  }
+
+  @override
+  Future<void> setOutcome(
+    String appointmentId,
+    AppointmentOutcome outcome,
+  ) async {
+    await _client
+        .from('appointments')
+        .update({'outcome': outcome.dbValue})
+        .eq('id', appointmentId);
   }
 
   @override
@@ -186,11 +307,12 @@ class SupabaseCounselorService extends CounselorService {
     CrisisAlertStatus status, {
     String? note,
   }) async {
+    final unowned = _alert(alertId)?.handledBy == null;
     await _client
         .from('crisis_alerts')
         .update({
           'status': status.dbValue,
-          'handled_by': _client.auth.currentUser?.id,
+          if (unowned) 'handled_by': _client.auth.currentUser?.id,
           if (note != null && note.trim().isNotEmpty)
             'counselor_note': note.trim(),
         })
@@ -204,6 +326,7 @@ class SupabaseCounselorService extends CounselorService {
     String? note,
     String? meetLink,
     String? calendarEventLink,
+    String? calendarEventId,
   }) async {
     await _client
         .from('appointments')
@@ -214,6 +337,35 @@ class SupabaseCounselorService extends CounselorService {
             'counselor_note': note.trim(),
           'meet_link': ?meetLink,
           'calendar_event_link': ?calendarEventLink,
+          'calendar_event_id': ?calendarEventId,
+        })
+        .eq('id', appointmentId);
+  }
+
+  @override
+  Future<void> rescheduleAppointment(
+    String appointmentId,
+    DateTime start, {
+    String? note,
+  }) async {
+    await _client
+        .from('appointments')
+        .update({
+          'preferred_at': start.toUtc().toIso8601String(),
+          if (note != null && note.trim().isNotEmpty)
+            'counselor_note': note.trim(),
+        })
+        .eq('id', appointmentId);
+  }
+
+  @override
+  Future<void> cancelAppointment(String appointmentId, {String? note}) async {
+    await _client
+        .from('appointments')
+        .update({
+          'status': AppointmentStatus.cancelled.name,
+          if (note != null && note.trim().isNotEmpty)
+            'counselor_note': note.trim(),
         })
         .eq('id', appointmentId);
   }

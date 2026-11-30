@@ -4,21 +4,45 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:provider/provider.dart';
 
 import '../../services/counselor_service.dart';
+import '../../services/office_service.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/clay.dart';
 import '../../widgets/glass_card.dart';
+import '../../widgets/glass_chip.dart';
 import '../../widgets/gradient_background.dart';
 import 'time_ago.dart';
 
 /// All student chat threads, newest activity first.
-class CounselorChatsScreen extends StatelessWidget {
+class CounselorChatsScreen extends StatefulWidget {
   const CounselorChatsScreen({super.key});
+
+  @override
+  State<CounselorChatsScreen> createState() => _CounselorChatsScreenState();
+}
+
+class _CounselorChatsScreenState extends State<CounselorChatsScreen> {
+  String _query = '';
+  bool _awaitingOnly = false;
+  bool _mineOnly = false;
 
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     final service = context.watch<CounselorService>();
-    final threads = service.threads;
+    final office = context.watch<OfficeService>();
+    final q = _query.trim().toLowerCase();
+    final threads = service.threads.where((t) {
+      if (_awaitingOnly && !t.awaitingCounselor) return false;
+      if (_mineOnly && office.assignedTo(t.studentId) != office.me) {
+        return false;
+      }
+      return q.isEmpty ||
+          service.studentName(t.studentId).toLowerCase().contains(q) ||
+          (service.student(t.studentId)?.studentId ?? '')
+              .toLowerCase()
+              .contains(q) ||
+          (t.lastMessagePreview ?? '').toLowerCase().contains(q);
+    }).toList();
     return Scaffold(
       body: GradientBackground(
         child: SafeArea(
@@ -33,8 +57,40 @@ class CounselorChatsScreen extends StatelessWidget {
                     : 'All caught up',
                 style: textTheme.bodyMedium,
               ),
-              const SizedBox(height: 20),
-              if (threads.isEmpty)
+              const SizedBox(height: 16),
+              TextField(
+                onChanged: (v) => setState(() => _query = v),
+                decoration: const InputDecoration(
+                  hintText: 'Search name, school ID or last message',
+                  prefixIcon: Icon(PhosphorIconsBold.magnifyingGlass, size: 18),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  GlassChip(
+                    label: 'Waiting for a reply',
+                    selected: _awaitingOnly,
+                    onTap: () => setState(() => _awaitingOnly = !_awaitingOnly),
+                  ),
+                  GlassChip(
+                    label: 'My students',
+                    selected: _mineOnly,
+                    onTap: () => setState(() => _mineOnly = !_mineOnly),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              if (threads.isEmpty && service.threads.isNotEmpty)
+                GlassCard(
+                  child: Text(
+                    'No conversations match.',
+                    style: textTheme.bodyMedium,
+                  ),
+                ),
+              if (service.threads.isEmpty)
                 GlassCard(
                   child: Text(
                     'No conversations yet. Students appear here once they '

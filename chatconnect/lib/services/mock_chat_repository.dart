@@ -295,6 +295,7 @@ class MockChatRepository implements ChatRepository {
   Future<ChatMessage> sendMessage({
     required String sessionId,
     required String text,
+    String? alertRef,
   }) async {
     final history = _messagesBySession.putIfAbsent(sessionId, () => []);
     history.add(

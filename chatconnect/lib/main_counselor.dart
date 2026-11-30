@@ -12,7 +12,10 @@ import 'services/counselor_service.dart';
 import 'services/demo/demo_store.dart';
 import 'services/meet_scheduler.dart';
 import 'services/mock_auth_service.dart';
+import 'services/office_service.dart';
+import 'services/session_notes_repository.dart';
 import 'services/supabase_auth_service.dart';
+import 'services/table_store.dart';
 
 // ChatConnect Guidance Office: the counselor-only web app.
 // The student app is lib/main.dart; both use the same Supabase project.
@@ -85,7 +88,23 @@ class CounselorApp extends StatelessWidget {
         ChangeNotifierProvider<CounselorService>(
           create: (context) => client != null
               ? SupabaseCounselorService(client, context.read<AuthService>())
-              : DemoCounselorService(store!),
+              : DemoCounselorService(store!, context.read<AuthService>()),
+        ),
+        Provider<SessionNotesRepository>(
+          create: (context) => client != null
+              ? SupabaseSessionNotesRepository(client)
+              : DemoSessionNotesRepository(store!, context.read<AuthService>()),
+        ),
+        ChangeNotifierProvider(
+          create: (context) {
+            final auth = context.read<AuthService>();
+            return OfficeService(
+              client != null
+                  ? SupabaseTableStore(client)
+                  : (store!.tables..currentUid = () => auth.currentUser?.id),
+              auth,
+            );
+          },
         ),
       ],
       child: const CounselorRouterProvider(),

@@ -4,10 +4,17 @@ import 'package:googleapis/calendar/v3.dart' as calendar;
 
 /// A meeting created for a confirmed appointment.
 class MeetBooking {
-  const MeetBooking({required this.meetLink, this.calendarEventLink});
+  const MeetBooking({
+    required this.meetLink,
+    this.calendarEventLink,
+    this.eventId,
+  });
 
   final String meetLink;
   final String? calendarEventLink;
+
+  /// Google Calendar event id, used to move or cancel the event later.
+  final String? eventId;
 }
 
 /// Creates the Google Meet for an appointment when a counselor confirms it.
@@ -24,6 +31,16 @@ abstract class MeetScheduler {
     Duration duration = const Duration(minutes: 45),
     String? studentEmail,
   });
+
+  /// Moves the event to [start]; Google emails the student the new time.
+  Future<void> moveMeeting({
+    required String eventId,
+    required DateTime start,
+    Duration duration = const Duration(minutes: 45),
+  });
+
+  /// Deletes the event; Google emails the student a cancellation.
+  Future<void> cancelMeeting(String eventId);
 }
 
 /// Real version: puts the event on the counselor's own Google Calendar with
@@ -51,14 +68,10 @@ class GoogleMeetScheduler implements MeetScheduler {
     _initialized = true;
   }
 
-  @override
-  Future<MeetBooking> createMeeting({
-    required String title,
-    String? description,
-    required DateTime start,
-    Duration duration = const Duration(minutes: 45),
-    String? studentEmail,
-  }) async {
+  /// Runs [body] with a signed-in Calendar API client.
+  Future<T> _withApi<T>(
+    Future<T> Function(calendar.CalendarApi api) body,
+  ) async {
     await initialize();
     final auth = GoogleSignIn.instance.authorizationClient;
     final authorization =
@@ -66,48 +79,84 @@ class GoogleMeetScheduler implements MeetScheduler {
         await auth.authorizeScopes(_scopes); // shows Google's pop-up
     final client = authorization.authClient(scopes: _scopes);
     try {
-      final api = calendar.CalendarApi(client);
-      final event = calendar.Event(
-        summary: title,
-        description: description,
+      return await body(calendar.CalendarApi(client));
+    } finally {
+      client.close();
+    }
+  }
+
+  @override
+  Future<void> moveMeeting({
+    required String eventId,
+    required DateTime start,
+    Duration duration = const Duration(minutes: 45),
+  }) => _withApi((api) async {
+    await api.events.patch(
+      calendar.Event(
         start: calendar.EventDateTime(dateTime: start, timeZone: 'Asia/Manila'),
         end: calendar.EventDateTime(
           dateTime: start.add(duration),
           timeZone: 'Asia/Manila',
         ),
-        attendees: [
-          // Skips sample addresses like name@demo, which Google rejects.
-          if (studentEmail != null &&
-              RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(studentEmail))
-            calendar.EventAttendee(email: studentEmail),
-        ],
-        conferenceData: calendar.ConferenceData(
-          createRequest: calendar.CreateConferenceRequest(
-            requestId: 'chatconnect-${DateTime.now().microsecondsSinceEpoch}',
-            conferenceSolutionKey: calendar.ConferenceSolutionKey(
-              type: 'hangoutsMeet',
-            ),
+      ),
+      'primary',
+      eventId,
+      sendUpdates: 'all',
+    );
+  });
+
+  @override
+  Future<void> cancelMeeting(String eventId) => _withApi((api) async {
+    await api.events.delete('primary', eventId, sendUpdates: 'all');
+  });
+
+  @override
+  Future<MeetBooking> createMeeting({
+    required String title,
+    String? description,
+    required DateTime start,
+    Duration duration = const Duration(minutes: 45),
+    String? studentEmail,
+  }) => _withApi((api) async {
+    final event = calendar.Event(
+      summary: title,
+      description: description,
+      start: calendar.EventDateTime(dateTime: start, timeZone: 'Asia/Manila'),
+      end: calendar.EventDateTime(
+        dateTime: start.add(duration),
+        timeZone: 'Asia/Manila',
+      ),
+      attendees: [
+        // Skips sample addresses like name@demo, which Google rejects.
+        if (studentEmail != null &&
+            RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(studentEmail))
+          calendar.EventAttendee(email: studentEmail),
+      ],
+      conferenceData: calendar.ConferenceData(
+        createRequest: calendar.CreateConferenceRequest(
+          requestId: 'chatconnect-${DateTime.now().microsecondsSinceEpoch}',
+          conferenceSolutionKey: calendar.ConferenceSolutionKey(
+            type: 'hangoutsMeet',
           ),
         ),
-      );
-      final created = await api.events.insert(
-        event,
-        'primary',
-        conferenceDataVersion: 1,
-        sendUpdates: 'all', // emails the invitation to the student
-      );
-      final meetLink = created.hangoutLink;
-      if (meetLink == null) {
-        throw Exception('Google Calendar did not return a Meet link.');
-      }
-      return MeetBooking(
-        meetLink: meetLink,
-        calendarEventLink: created.htmlLink,
-      );
-    } finally {
-      client.close();
+      ),
+    );
+    final created = await api.events.insert(
+      event,
+      'primary',
+      conferenceDataVersion: 1,
+      sendUpdates: 'all', // emails the invitation to the student
+    );
+    final meetLink = created.hangoutLink;
+    if (meetLink == null) {
+      throw Exception('Google Calendar did not return a Meet link.');
     }
-  }
+    return MeetBooking(
+      meetLink: meetLink,
+      calendarEventLink: created.htmlLink,
+      eventId: created.id,
+    );
+  });
 }
 
 /// Offline demo: no Google account involved. The "meeting" link opens the
@@ -129,4 +178,14 @@ class DemoMeetScheduler implements MeetScheduler {
     await Future.delayed(const Duration(milliseconds: 300));
     return const MeetBooking(meetLink: demoMeetLink);
   }
+
+  @override
+  Future<void> moveMeeting({
+    required String eventId,
+    required DateTime start,
+    Duration duration = const Duration(minutes: 45),
+  }) async {}
+
+  @override
+  Future<void> cancelMeeting(String eventId) async {}
 }
