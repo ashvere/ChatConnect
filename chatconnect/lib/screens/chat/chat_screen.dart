@@ -225,7 +225,7 @@ class _ChatScreenState extends State<ChatScreen> {
       case 'OPEN_JOURNAL':
         context.push('/journal');
       case 'BOOK_APPOINTMENT':
-        context.go('/appointment');
+        context.push('/appointment');
     }
   }
 

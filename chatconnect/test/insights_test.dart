@@ -1,6 +1,7 @@
 import 'package:chatconnect/models/journal_entry.dart';
 import 'package:chatconnect/models/mood_entry.dart';
 import 'package:chatconnect/services/insights_service.dart';
+import 'package:chatconnect/services/mood_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 final _now = DateTime(2026, 12, 8, 20); // a Tuesday evening
@@ -23,6 +24,8 @@ JournalEntry _journal(String content, int daysAgo) => JournalEntry(
 );
 
 void main() {
+  moodReplaceTests();
+
   test('no check-ins: explains what will appear', () {
     final text = InsightsService.insightFor(
       moods: const [],
@@ -67,5 +70,21 @@ void main() {
     expect(texts, isNot(contains('Thesis'))); // outside the range
     expect(texts, isNot(contains('Again')));
     expect(texts, isNot(contains('Gid')));
+  });
+}
+
+void moodReplaceTests() {
+  test('changing your mind right away stays one check-in', () {
+    final mood = MoodService();
+    mood.logMood('😊', 'Happy');
+    mood.logMood('😐', 'Okay');
+    mood.logMood('😐', 'Okay', note: 'tired after class');
+    expect(mood.entries, hasLength(1));
+    expect(mood.entries.first.moodLabel, 'Okay');
+    expect(mood.entries.first.note, 'tired after class');
+
+    // A check-in with a note is kept; the next one is new.
+    mood.logMood('😔', 'Sad');
+    expect(mood.entries, hasLength(2));
   });
 }

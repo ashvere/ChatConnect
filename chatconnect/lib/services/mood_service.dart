@@ -133,19 +133,52 @@ class MoodService extends ChangeNotifier {
     note: row['note'] as String?,
   );
 
+  /// A quick emoji tap this recent is replaced by the next check-in
+  /// instead of counted again, so changing your mind, or tapping an emoji
+  /// and then filling in the check-in sheet, stays one check-in.
+  static const replaceWindow = Duration(minutes: 10);
+
+  /// Saves in order, so a replaced check-in is in the database before it's
+  /// deleted.
+  Future<void> _saving = Future.value();
+
   void logMood(String emoji, String label, {String? note}) {
+    final now = DateTime.now();
     final entry = MoodEntry(
-      id: 'mood-${DateTime.now().microsecondsSinceEpoch}',
+      id: 'mood-${now.microsecondsSinceEpoch}',
       userId: _auth?.currentUser?.id ?? 'local',
       moodEmoji: emoji,
       moodLabel: label,
-      createdAt: DateTime.now(),
+      createdAt: now,
       note: note,
     );
+    final last = _entries.isEmpty ? null : _entries.first;
+    final replaces =
+        last != null &&
+        last.note == null &&
+        now.difference(last.createdAt) < replaceWindow;
     // Shown right away; the save happens in the background.
+    if (replaces) _entries.removeAt(0);
     _entries.insert(0, entry);
     notifyListeners();
-    unawaited(_save(entry));
+    _saving = _saving.then((_) async {
+      if (replaces) await _delete(last);
+      await _save(entry);
+    });
+  }
+
+  Future<void> _delete(MoodEntry entry) async {
+    final client = _client;
+    if (client == null || _loadedForUserId == null) return;
+    try {
+      await client
+          .from('mood_entries')
+          .delete()
+          .eq('student_id', _loadedForUserId!)
+          .eq('created_at', entry.createdAt.toUtc().toIso8601String());
+    } catch (e) {
+      debugPrint('Could not replace mood check-in: $e');
+    }
   }
 
   Future<void> _save(MoodEntry entry) async {

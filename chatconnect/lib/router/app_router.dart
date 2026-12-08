@@ -14,6 +14,7 @@ import '../screens/chat/chat_screen.dart';
 import '../screens/dashboard/dashboard_screen.dart';
 import '../screens/insights/insights_screen.dart';
 import '../screens/goals/goals_screen.dart';
+import '../widgets/back_to_home.dart';
 import '../screens/journal/journal_screen.dart';
 import '../screens/chat/messages_screen.dart';
 import '../screens/chat/office_notice.dart';
@@ -217,7 +218,8 @@ GoRouter buildAppRouter(AuthService authService, TermsConsent termsConsent) {
       GoRoute(path: '/goals', builder: (context, state) => const GoalsScreen()),
       GoRoute(
         path: '/appointment',
-        builder: (context, state) => const AppointmentScreen(),
+        builder: (context, state) =>
+            const BackToHome(child: AppointmentScreen()),
       ),
       GoRoute(path: '/sos', builder: (context, state) => const SosScreen()),
     ],

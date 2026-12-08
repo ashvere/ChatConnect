@@ -5,6 +5,7 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../widgets/back_to_home.dart';
 import '../../constants/crisis_contacts.dart';
 import '../../models/appointment.dart';
 import '../../services/appointment_service.dart';
@@ -206,7 +207,7 @@ class _AppointmentScreenState extends State<AppointmentScreen> {
         child: SafeArea(
           child: Column(
             children: [
-              _Header(onBack: () => Navigator.of(context).maybePop()),
+              _Header(onBack: () => goBackOrHome(context)),
               Expanded(
                 child: ListView(
                   padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
