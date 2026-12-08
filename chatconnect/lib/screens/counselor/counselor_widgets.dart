@@ -15,7 +15,6 @@ import '../../services/office_service.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/clay.dart';
 import '../../widgets/glass_card.dart';
-import '../../widgets/gradient_background.dart';
 import 'appointment_actions.dart';
 import 'time_ago.dart';
 
@@ -183,35 +182,34 @@ class CounselorPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
+    // The portal's shell already paints the page background; a second one
+    // here would draw a seam next to the sidebar.
     return Scaffold(
-      body: GradientBackground(
-        child: SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    if (onBack != null)
-                      IconButton(
-                        tooltip: 'Back',
-                        onPressed: onBack,
-                        icon: const Icon(PhosphorIconsBold.arrowLeft),
-                      ),
-                    Expanded(
-                      child: Text(title, style: textTheme.headlineMedium),
+      backgroundColor: Colors.transparent,
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  if (onBack != null)
+                    IconButton(
+                      tooltip: 'Back',
+                      onPressed: onBack,
+                      icon: const Icon(PhosphorIconsBold.arrowLeft),
                     ),
-                  ],
-                ),
-                if (subtitle != null && subtitle!.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text(subtitle!, style: textTheme.bodyMedium),
+                  Expanded(child: Text(title, style: textTheme.headlineMedium)),
                 ],
-                const SizedBox(height: 20),
-                ...children,
+              ),
+              if (subtitle != null && subtitle!.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(subtitle!, style: textTheme.bodyMedium),
               ],
-            ),
+              const SizedBox(height: 20),
+              ...children,
+            ],
           ),
         ),
       ),

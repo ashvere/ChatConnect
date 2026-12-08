@@ -91,7 +91,10 @@ class _StaffIdScreenState extends State<StaffIdScreen> {
                                 ? 'Enter your school ID'
                                 : 'Enter your staff school ID',
                             textAlign: TextAlign.center,
-                            style: textTheme.headlineMedium,
+                            style: textTheme.headlineMedium?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.ink,
+                            ),
                           ),
                           const SizedBox(height: 4),
                           Text(
@@ -122,6 +125,11 @@ class _StaffIdScreenState extends State<StaffIdScreen> {
                             decoration: InputDecoration(
                               counterText: '',
                               hintText: isPeer ? 'School ID' : 'Staff ID',
+                              // The typed ID is spaced out; the hint isn't.
+                              hintStyle: textTheme.titleMedium?.copyWith(
+                                color: AppColors.outline,
+                                letterSpacing: 0,
+                              ),
                             ),
                           ),
                           if (_error != null) ...[
@@ -169,7 +177,7 @@ class _StaffIdScreenState extends State<StaffIdScreen> {
                                 '${MockAuthService.demoStaffSchoolId}.',
                       textAlign: TextAlign.center,
                       style: textTheme.labelMedium?.copyWith(
-                        color: AppColors.primary,
+                        color: AppColors.inkSoft,
                       ),
                     ),
                   ],

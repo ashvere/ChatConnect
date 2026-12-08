@@ -56,154 +56,169 @@ class _CounselorLoginScreenState extends State<CounselorLoginScreen> {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
+    final wide = MediaQuery.sizeOf(context).width >= 980;
+    final pill = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      decoration: BoxDecoration(
+        color: AppColors.verifiedContainer,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        'GUIDANCE OFFICE PORTAL',
+        style: textTheme.labelMedium?.copyWith(
+          color: AppColors.verified,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 1.2,
+        ),
+      ),
+    );
+    final form = GlassCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Portal Sign In',
+            textAlign: TextAlign.center,
+            style: textTheme.headlineMedium?.copyWith(
+              fontWeight: FontWeight.w800,
+              color: AppColors.ink,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Who is signing in?',
+            textAlign: TextAlign.center,
+            style: textTheme.bodyMedium,
+          ),
+          const SizedBox(height: 16),
+          _RolePicker(
+            asPeer: _asPeer,
+            onChanged: _submitting
+                ? null
+                : (v) => setState(() {
+                    _asPeer = v;
+                    _error = null;
+                  }),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            _asPeer
+                ? 'Use your student email and password, then '
+                      'your school ID.'
+                : 'Use your staff email and password, then '
+                      'your staff ID.',
+            textAlign: TextAlign.center,
+            style: textTheme.labelMedium?.copyWith(color: AppColors.inkSoft),
+          ),
+          const SizedBox(height: 20),
+          TextField(
+            controller: _emailController,
+            keyboardType: TextInputType.emailAddress,
+            textInputAction: TextInputAction.next,
+            decoration: InputDecoration(
+              prefixIcon: const Icon(
+                PhosphorIconsRegular.envelope,
+                color: AppColors.onSurfaceVariant,
+              ),
+              hintText: _asPeer ? 'Student email' : 'Staff email',
+            ),
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _passwordController,
+            obscureText: _obscurePassword,
+            onSubmitted: (_) => _submitting ? null : _submit(),
+            decoration: InputDecoration(
+              prefixIcon: const Icon(
+                PhosphorIconsRegular.lockKey,
+                color: AppColors.onSurfaceVariant,
+              ),
+              hintText: 'Password',
+              suffixIcon: IconButton(
+                icon: Icon(
+                  _obscurePassword
+                      ? PhosphorIconsRegular.eye
+                      : PhosphorIconsRegular.eyeSlash,
+                  color: AppColors.onSurfaceVariant,
+                ),
+                onPressed: () =>
+                    setState(() => _obscurePassword = !_obscurePassword),
+              ),
+            ),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 12),
+            Text(_error!, style: const TextStyle(color: AppColors.error)),
+          ],
+          const SizedBox(height: 20),
+          ElevatedButton(
+            onPressed: _submitting ? null : _submit,
+            child: _submitting
+                ? const SizedBox(
+                    height: 20,
+                    width: 20,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Text('Sign In'),
+          ),
+        ],
+      ),
+    );
+    final footer = Text(
+      BackendConfig.supabaseEnabled
+          ? 'Counselor accounts are set up by the system '
+                'administrator. Peer Facilitators sign in with '
+                'their student account once a counselor '
+                'approves them.'
+          : 'Offline demo: any email and password signs in '
+                'as the sample counselor.',
+      textAlign: TextAlign.center,
+      style: textTheme.labelMedium?.copyWith(color: AppColors.inkSoft),
+    );
     return Scaffold(
       body: GradientBackground(
         child: SafeArea(
           child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  children: [
-                    Image.asset('assets/logo.png', height: 56),
-                    const SizedBox(height: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.verifiedContainer,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        'GUIDANCE OFFICE PORTAL',
-                        style: textTheme.labelMedium?.copyWith(
-                          color: AppColors.verified,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 1.2,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-                    GlassCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              // Desktop: a clay brand panel beside the form.
+              child: wide
+                  ? ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1000),
+                      child: Row(
                         children: [
-                          Text(
-                            'Portal Sign In',
-                            textAlign: TextAlign.center,
-                            style: textTheme.headlineMedium,
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Who is signing in?',
-                            textAlign: TextAlign.center,
-                            style: textTheme.bodyMedium,
-                          ),
-                          const SizedBox(height: 16),
-                          _RolePicker(
-                            asPeer: _asPeer,
-                            onChanged: _submitting
-                                ? null
-                                : (v) => setState(() {
-                                    _asPeer = v;
-                                    _error = null;
-                                  }),
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            _asPeer
-                                ? 'Use your student email and password, then '
-                                      'your school ID.'
-                                : 'Use your staff email and password, then '
-                                      'your staff ID.',
-                            textAlign: TextAlign.center,
-                            style: textTheme.labelMedium?.copyWith(
-                              color: AppColors.inkSoft,
+                          Expanded(child: _BrandPanel(pill: pill)),
+                          const SizedBox(width: 32),
+                          SizedBox(
+                            width: 440,
+                            child: Column(
+                              children: [
+                                form,
+                                const SizedBox(height: 16),
+                                footer,
+                              ],
                             ),
-                          ),
-                          const SizedBox(height: 20),
-                          TextField(
-                            controller: _emailController,
-                            keyboardType: TextInputType.emailAddress,
-                            textInputAction: TextInputAction.next,
-                            decoration: InputDecoration(
-                              prefixIcon: const Icon(
-                                PhosphorIconsRegular.envelope,
-                                color: AppColors.onSurfaceVariant,
-                              ),
-                              hintText: _asPeer
-                                  ? 'Student email'
-                                  : 'Staff email',
-                            ),
-                          ),
-                          const SizedBox(height: 16),
-                          TextField(
-                            controller: _passwordController,
-                            obscureText: _obscurePassword,
-                            onSubmitted: (_) => _submitting ? null : _submit(),
-                            decoration: InputDecoration(
-                              prefixIcon: const Icon(
-                                PhosphorIconsRegular.lockKey,
-                                color: AppColors.onSurfaceVariant,
-                              ),
-                              hintText: 'Password',
-                              suffixIcon: IconButton(
-                                icon: Icon(
-                                  _obscurePassword
-                                      ? PhosphorIconsRegular.eye
-                                      : PhosphorIconsRegular.eyeSlash,
-                                  color: AppColors.onSurfaceVariant,
-                                ),
-                                onPressed: () => setState(
-                                  () => _obscurePassword = !_obscurePassword,
-                                ),
-                              ),
-                            ),
-                          ),
-                          if (_error != null) ...[
-                            const SizedBox(height: 12),
-                            Text(
-                              _error!,
-                              style: const TextStyle(color: AppColors.error),
-                            ),
-                          ],
-                          const SizedBox(height: 20),
-                          ElevatedButton(
-                            onPressed: _submitting ? null : _submit,
-                            child: _submitting
-                                ? const SizedBox(
-                                    height: 20,
-                                    width: 20,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: Colors.white,
-                                    ),
-                                  )
-                                : const Text('Sign In'),
                           ),
                         ],
                       ),
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      BackendConfig.supabaseEnabled
-                          ? 'Counselor accounts are set up by the system '
-                                'administrator. Peer Facilitators sign in with '
-                                'their student account once a counselor '
-                                'approves them.'
-                          : 'Offline demo: any email and password signs in '
-                                'as the sample counselor.',
-                      textAlign: TextAlign.center,
-                      style: textTheme.labelMedium?.copyWith(
-                        color: AppColors.inkSoft,
+                    )
+                  : ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 440),
+                      child: Column(
+                        children: [
+                          Image.asset('assets/logo.png', height: 56),
+                          const SizedBox(height: 8),
+                          pill,
+                          const SizedBox(height: 24),
+                          form,
+                          const SizedBox(height: 16),
+                          footer,
+                        ],
                       ),
                     ),
-                  ],
-                ),
-              ),
             ),
           ),
         ),
@@ -333,6 +348,99 @@ class _RoleTile extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Left side of the sign-in page on wide screens: what the portal is for.
+class _BrandPanel extends StatelessWidget {
+  const _BrandPanel({required this.pill});
+
+  final Widget pill;
+
+  static const _features = [
+    (
+      PhosphorIconsFill.chatsCircle,
+      AppColors.claySky,
+      AppColors.claySkyInk,
+      'Chats with students',
+      'Reply to students and peers in real time.',
+    ),
+    (
+      PhosphorIconsFill.bellRinging,
+      AppColors.clayRose,
+      AppColors.clayRoseInk,
+      'Crisis alerts',
+      'Urgent alerts reach the Guidance Office right away.',
+    ),
+    (
+      PhosphorIconsFill.usersThree,
+      AppColors.clayMint,
+      AppColors.clayMintInk,
+      'Peer Facilitators',
+      'Approved students answer their own peer chats.',
+    ),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    return Clay(
+      borderRadius: 36,
+      padding: const EdgeInsets.all(36),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Image.asset('assets/logo.png', height: 64),
+          const SizedBox(height: 14),
+          pill,
+          const SizedBox(height: 24),
+          Text(
+            'Support for every WVSU student',
+            style: textTheme.headlineMedium?.copyWith(
+              fontWeight: FontWeight.w800,
+              color: AppColors.ink,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Answer chats, follow up on crisis alerts and keep appointments '
+            'in one place.',
+            style: textTheme.bodyLarge?.copyWith(color: AppColors.inkSoft),
+          ),
+          const SizedBox(height: 28),
+          for (final (icon, tint, ink, title, text) in _features)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 16),
+              child: Row(
+                children: [
+                  ClayIconBadge(icon: icon, color: tint, iconColor: ink),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          style: textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                        Text(
+                          text,
+                          style: textTheme.bodyMedium?.copyWith(
+                            color: AppColors.inkSoft,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
       ),
     );
   }
