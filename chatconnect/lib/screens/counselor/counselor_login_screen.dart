@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../services/auth_service.dart';
 import '../../services/backend_config.dart';
 import '../../theme/app_colors.dart';
+import '../../widgets/clay.dart';
 import '../../widgets/glass_card.dart';
 import '../../widgets/gradient_background.dart';
 
@@ -102,40 +103,25 @@ class _CounselorLoginScreenState extends State<CounselorLoginScreen> {
                             style: textTheme.bodyMedium,
                           ),
                           const SizedBox(height: 16),
-                          SegmentedButton<bool>(
-                            showSelectedIcon: false,
-                            segments: const [
-                              ButtonSegment(
-                                value: false,
-                                icon: Icon(
-                                  PhosphorIconsFill.identificationBadge,
-                                ),
-                                label: Text('Guidance Counselor'),
-                              ),
-                              ButtonSegment(
-                                value: true,
-                                icon: Icon(PhosphorIconsFill.usersThree),
-                                label: Text('Peer Facilitator'),
-                              ),
-                            ],
-                            selected: {_asPeer},
-                            onSelectionChanged: _submitting
+                          _RolePicker(
+                            asPeer: _asPeer,
+                            onChanged: _submitting
                                 ? null
                                 : (v) => setState(() {
-                                    _asPeer = v.first;
+                                    _asPeer = v;
                                     _error = null;
                                   }),
                           ),
                           const SizedBox(height: 12),
                           Text(
                             _asPeer
-                                ? 'Use your student email and password. You '
-                                      'will see only your peer chats.'
+                                ? 'Use your student email and password, then '
+                                      'your school ID.'
                                 : 'Use your staff email and password, then '
                                       'your staff ID.',
                             textAlign: TextAlign.center,
                             style: textTheme.labelMedium?.copyWith(
-                              color: AppColors.onSurfaceVariant,
+                              color: AppColors.inkSoft,
                             ),
                           ),
                           const SizedBox(height: 20),
@@ -212,11 +198,137 @@ class _CounselorLoginScreenState extends State<CounselorLoginScreen> {
                                 'as the sample counselor.',
                       textAlign: TextAlign.center,
                       style: textTheme.labelMedium?.copyWith(
-                        color: AppColors.primary,
+                        color: AppColors.inkSoft,
                       ),
                     ),
                   ],
                 ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Guidance Counselor or Peer Facilitator, as two clay tiles in a pressed-in
+/// tray: the chosen one rises out of it.
+class _RolePicker extends StatelessWidget {
+  const _RolePicker({required this.asPeer, required this.onChanged});
+
+  final bool asPeer;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Clay(
+      inset: true,
+      color: AppColors.clayWell,
+      borderRadius: 26,
+      padding: const EdgeInsets.all(6),
+      child: Row(
+        children: [
+          Expanded(
+            child: _RoleTile(
+              label: 'Guidance Counselor',
+              caption: 'Staff',
+              icon: PhosphorIconsFill.identificationBadge,
+              tint: AppColors.clayMint,
+              ink: AppColors.clayMintInk,
+              selected: !asPeer,
+              onTap: onChanged == null ? null : () => onChanged!(false),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: _RoleTile(
+              label: 'Peer Facilitator',
+              caption: 'Student',
+              icon: PhosphorIconsFill.usersThree,
+              tint: AppColors.claySky,
+              ink: AppColors.claySkyInk,
+              selected: asPeer,
+              onTap: onChanged == null ? null : () => onChanged!(true),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RoleTile extends StatelessWidget {
+  const _RoleTile({
+    required this.label,
+    required this.caption,
+    required this.icon,
+    required this.tint,
+    required this.ink,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final String caption;
+  final IconData icon;
+  final Color tint;
+  final Color ink;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: MouseRegion(
+        cursor: onTap == null
+            ? SystemMouseCursors.basic
+            : SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: onTap,
+          child: AnimatedScale(
+            duration: const Duration(milliseconds: 180),
+            scale: selected ? 1 : 0.97,
+            child: Clay(
+              borderRadius: 20,
+              depth: selected ? 0.8 : 0,
+              color: selected ? AppColors.claySurface : Colors.transparent,
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 14),
+              child: Column(
+                children: [
+                  AnimatedOpacity(
+                    duration: const Duration(milliseconds: 180),
+                    opacity: selected ? 1 : 0.55,
+                    child: ClayIconBadge(
+                      icon: icon,
+                      color: tint,
+                      iconColor: ink,
+                      size: 44,
+                      depth: selected ? 0.5 : 0,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    label,
+                    textAlign: TextAlign.center,
+                    style: textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: selected ? AppColors.ink : AppColors.inkSoft,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    caption,
+                    textAlign: TextAlign.center,
+                    style: textTheme.labelSmall?.copyWith(
+                      color: selected ? ink : AppColors.outline,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
               ),
             ),
           ),

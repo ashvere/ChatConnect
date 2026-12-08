@@ -7,6 +7,7 @@ import '../../services/auth_service.dart';
 import '../../services/backend_config.dart';
 import '../../services/mock_auth_service.dart';
 import '../../theme/app_colors.dart';
+import '../../widgets/clay.dart';
 import '../../widgets/glass_card.dart';
 import '../../widgets/gradient_background.dart';
 
@@ -32,7 +33,9 @@ class _StaffIdScreenState extends State<StaffIdScreen> {
   Future<void> _submit() async {
     final staffId = _idController.text.trim();
     if (staffId.length < 3) {
-      setState(() => _error = 'Enter your staff school ID.');
+      setState(
+        () => _error = 'Enter your ${_isPeer ? '' : 'staff '}school ID.',
+      );
       return;
     }
     setState(() {
@@ -51,10 +54,15 @@ class _StaffIdScreenState extends State<StaffIdScreen> {
     }
   }
 
+  /// A Peer Facilitator confirms their student school ID instead.
+  bool get _isPeer =>
+      !(context.read<AuthService>().pendingStaffIdUser?.isCounselor ?? true);
+
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     final who = context.watch<AuthService>().pendingStaffIdUser;
+    final isPeer = who != null && !who.isCounselor;
     return Scaffold(
       body: GradientBackground(
         child: SafeArea(
@@ -65,18 +73,13 @@ class _StaffIdScreenState extends State<StaffIdScreen> {
                 padding: const EdgeInsets.all(24),
                 child: Column(
                   children: [
-                    Container(
-                      width: 64,
-                      height: 64,
-                      decoration: const BoxDecoration(
-                        color: AppColors.verifiedContainer,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        PhosphorIconsFill.identificationCard,
-                        color: AppColors.verified,
-                        size: 32,
-                      ),
+                    ClayIconBadge(
+                      icon: PhosphorIconsFill.identificationCard,
+                      color: isPeer ? AppColors.claySky : AppColors.clayMint,
+                      iconColor: isPeer
+                          ? AppColors.claySkyInk
+                          : AppColors.clayMintInk,
+                      size: 64,
                     ),
                     const SizedBox(height: 24),
                     GlassCard(
@@ -84,7 +87,9 @@ class _StaffIdScreenState extends State<StaffIdScreen> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Text(
-                            'Enter your staff school ID',
+                            isPeer
+                                ? 'Enter your school ID'
+                                : 'Enter your staff school ID',
                             textAlign: TextAlign.center,
                             style: textTheme.headlineMedium,
                           ),
@@ -114,9 +119,9 @@ class _StaffIdScreenState extends State<StaffIdScreen> {
                               fontWeight: FontWeight.w700,
                             ),
                             onSubmitted: (_) => _submitting ? null : _submit(),
-                            decoration: const InputDecoration(
+                            decoration: InputDecoration(
                               counterText: '',
-                              hintText: 'Staff ID',
+                              hintText: isPeer ? 'School ID' : 'Staff ID',
                             ),
                           ),
                           if (_error != null) ...[
@@ -154,8 +159,12 @@ class _StaffIdScreenState extends State<StaffIdScreen> {
                     const SizedBox(height: 16),
                     Text(
                       BackendConfig.supabaseEnabled
-                          ? 'Staff ID not accepted? Ask the system administrator '
-                                'to check the ID on file.'
+                          ? isPeer
+                                ? 'Use the school ID on your ChatConnect '
+                                      'profile. Not accepted? Ask the Guidance '
+                                      'Office to check it.'
+                                : 'Staff ID not accepted? Ask the system '
+                                      'administrator to check the ID on file.'
                           : 'Offline demo: the staff school ID is '
                                 '${MockAuthService.demoStaffSchoolId}.',
                       textAlign: TextAlign.center,

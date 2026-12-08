@@ -59,8 +59,11 @@ class SupabaseAuthService extends AuthService {
     try {
       final profile = await _loadProfile(session.user.id);
       if (await _isPeerLogin(profile)) {
-        _currentUser = profile;
-        _pendingIdUser = null;
+        // Like a counselor: ask for the school ID again only if this
+        // session hasn't passed it yet.
+        final verified = await _client.rpc('peer_school_id_verified') == true;
+        _currentUser = verified ? profile : null;
+        _pendingIdUser = verified ? null : profile;
       } else if (profile.role != appRole) {
         // A saved session for the wrong kind of account: drop it.
         await _client.auth.signOut();
@@ -144,8 +147,9 @@ class SupabaseAuthService extends AuthService {
         );
       }
       if (isPeer) {
-        _currentUser = profile;
-        _pendingIdUser = null;
+        // Step 2: their school ID (see verifyStaffId).
+        _currentUser = null;
+        _pendingIdUser = profile;
       } else if (profile.role != appRole) {
         await _client.auth.signOut();
         throw Exception(wrongAppMessage(appRole));
@@ -339,6 +343,7 @@ class SupabaseAuthService extends AuthService {
   Future<void> verifyStaffId(String staffId) async {
     final pending = _pendingIdUser;
     if (pending == null) throw Exception('Please sign in again.');
+    if (!pending.isCounselor) return _verifyPeerSchoolId(pending, staffId);
     final String result;
     try {
       result =
@@ -368,6 +373,42 @@ class SupabaseAuthService extends AuthService {
         );
       default:
         throw Exception('Please sign in again.');
+    }
+  }
+
+  /// Step 2 for a Peer Facilitator: the school ID on their profile.
+  Future<void> _verifyPeerSchoolId(UserProfile pending, String schoolId) async {
+    final String result;
+    try {
+      result =
+          await _client.rpc(
+                'verify_peer_school_id',
+                params: {'p_school_id': schoolId.trim()},
+              )
+              as String;
+    } on PostgrestException {
+      throw Exception('Could not check your school ID. Please try again.');
+    }
+    switch (result) {
+      case 'ok':
+        _currentUser = pending;
+        _pendingIdUser = null;
+        notifyListeners();
+      case 'wrong':
+        throw Exception('School ID does not match. Please try again.');
+      case 'locked':
+        throw Exception(
+          'Too many wrong tries. Verification is locked for 15 minutes.',
+        );
+      case 'no_id':
+        throw Exception(
+          'Your profile has no school ID yet. Add it in the ChatConnect '
+          'app first, or ask the Guidance Office.',
+        );
+      default:
+        throw Exception(
+          'This account is no longer an approved Peer Facilitator.',
+        );
     }
   }
 
