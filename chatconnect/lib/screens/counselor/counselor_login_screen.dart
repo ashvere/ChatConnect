@@ -8,8 +8,8 @@ import '../../theme/app_colors.dart';
 import '../../widgets/glass_card.dart';
 import '../../widgets/gradient_background.dart';
 
-/// Sign-in for the Guidance Office web app. Only counselor accounts are
-/// accepted (the auth service refuses student accounts).
+/// Sign-in for the Guidance Office web app: a Guidance Counselor (then the
+/// staff ID step) or an approved Peer Facilitator (their student account).
 class CounselorLoginScreen extends StatefulWidget {
   const CounselorLoginScreen({super.key});
 
@@ -22,6 +22,7 @@ class _CounselorLoginScreenState extends State<CounselorLoginScreen> {
   final _passwordController = TextEditingController();
   bool _obscurePassword = true;
   bool _submitting = false;
+  bool _asPeer = false;
   String? _error;
 
   @override
@@ -40,6 +41,7 @@ class _CounselorLoginScreenState extends State<CounselorLoginScreen> {
       await context.read<AuthService>().signIn(
         identifier: _emailController.text,
         password: _passwordController.text,
+        asPeer: _asPeer,
       );
     } catch (e) {
       if (mounted) {
@@ -89,28 +91,66 @@ class _CounselorLoginScreenState extends State<CounselorLoginScreen> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Text(
-                            'Counselor Sign In',
+                            'Portal Sign In',
                             textAlign: TextAlign.center,
                             style: textTheme.headlineMedium,
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            'For WVSU Guidance Office staff and Peer '
-                            'Facilitators',
+                            'Who is signing in?',
                             textAlign: TextAlign.center,
                             style: textTheme.bodyMedium,
                           ),
-                          const SizedBox(height: 24),
+                          const SizedBox(height: 16),
+                          SegmentedButton<bool>(
+                            showSelectedIcon: false,
+                            segments: const [
+                              ButtonSegment(
+                                value: false,
+                                icon: Icon(
+                                  PhosphorIconsFill.identificationBadge,
+                                ),
+                                label: Text('Guidance Counselor'),
+                              ),
+                              ButtonSegment(
+                                value: true,
+                                icon: Icon(PhosphorIconsFill.usersThree),
+                                label: Text('Peer Facilitator'),
+                              ),
+                            ],
+                            selected: {_asPeer},
+                            onSelectionChanged: _submitting
+                                ? null
+                                : (v) => setState(() {
+                                    _asPeer = v.first;
+                                    _error = null;
+                                  }),
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            _asPeer
+                                ? 'Use your student email and password. You '
+                                      'will see only your peer chats.'
+                                : 'Use your staff email and password, then '
+                                      'your staff ID.',
+                            textAlign: TextAlign.center,
+                            style: textTheme.labelMedium?.copyWith(
+                              color: AppColors.onSurfaceVariant,
+                            ),
+                          ),
+                          const SizedBox(height: 20),
                           TextField(
                             controller: _emailController,
                             keyboardType: TextInputType.emailAddress,
                             textInputAction: TextInputAction.next,
-                            decoration: const InputDecoration(
-                              prefixIcon: Icon(
+                            decoration: InputDecoration(
+                              prefixIcon: const Icon(
                                 PhosphorIconsRegular.envelope,
                                 color: AppColors.onSurfaceVariant,
                               ),
-                              hintText: 'WVSU email',
+                              hintText: _asPeer
+                                  ? 'Student email'
+                                  : 'Staff email',
                             ),
                           ),
                           const SizedBox(height: 16),

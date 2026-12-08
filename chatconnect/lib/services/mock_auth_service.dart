@@ -33,8 +33,15 @@ class MockAuthService extends AuthService {
   Future<void> signIn({
     required String identifier,
     required String password,
+    bool? asPeer,
   }) async {
     await Future.delayed(const Duration(milliseconds: 500));
+    if (asPeer == true) {
+      throw Exception(
+        'Peer Facilitator sign-in needs the online server. In the offline '
+        'demo, choose Guidance Counselor.',
+      );
+    }
     final id = identifier.trim().toLowerCase();
     if (id.isEmpty || password.trim().isEmpty) {
       throw Exception('Please enter your student ID/email and password.');

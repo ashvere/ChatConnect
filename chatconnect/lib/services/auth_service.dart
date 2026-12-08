@@ -6,7 +6,13 @@ abstract class AuthService extends ChangeNotifier {
   UserProfile? get currentUser;
   bool get isSignedIn => currentUser != null;
 
-  Future<void> signIn({required String identifier, required String password});
+  /// [asPeer] is the Guidance Office portal's choice: true = Peer
+  /// Facilitator, false = Guidance Counselor, null = no choice (student app).
+  Future<void> signIn({
+    required String identifier,
+    required String password,
+    bool? asPeer,
+  });
 
   /// Creates a student account. Returns true when the student is signed in
   /// right away, false when they must confirm their email before logging in.

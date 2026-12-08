@@ -109,6 +109,7 @@ class SupabaseAuthService extends AuthService {
   Future<void> signIn({
     required String identifier,
     required String password,
+    bool? asPeer,
   }) async {
     final email = identifier.trim();
     if (email.isEmpty || password.isEmpty) {
@@ -125,7 +126,24 @@ class SupabaseAuthService extends AuthService {
       final user = res.user;
       if (user == null) throw Exception('Sign-in failed. Please try again.');
       final profile = await _loadProfile(user.id);
-      if (await _isPeerLogin(profile)) {
+      final isPeer = await _isPeerLogin(profile);
+      // The portal asked who is signing in; the account must match.
+      if (asPeer == true && !isPeer) {
+        await _client.auth.signOut();
+        throw Exception(
+          profile.role == UserRole.counselor
+              ? 'This is a counselor account. Choose Guidance Counselor.'
+              : 'This account is not an approved Peer Facilitator. Ask the '
+                    'Guidance Office to approve you first.',
+        );
+      }
+      if (asPeer == false && isPeer) {
+        await _client.auth.signOut();
+        throw Exception(
+          'This is a Peer Facilitator account. Choose Peer Facilitator.',
+        );
+      }
+      if (isPeer) {
         _currentUser = profile;
         _pendingIdUser = null;
       } else if (profile.role != appRole) {

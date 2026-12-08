@@ -19,7 +19,7 @@ void main() {
     await tester.pumpWidget(const CounselorApp());
     await tester.pumpAndSettle();
 
-    expect(find.text('Counselor Sign In'), findsOneWidget);
+    expect(find.text('Portal Sign In'), findsOneWidget);
     // No student-only things on the counselor sign-in.
     expect(find.text('Need help? Chat with Kai'), findsNothing);
 
@@ -29,7 +29,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Step 2: staff school ID. The inbox stays locked until it's right.
-    expect(find.text('Counselor Sign In'), findsNothing);
+    expect(find.text('Portal Sign In'), findsNothing);
     expect(find.text('Enter your staff school ID'), findsOneWidget);
     expect(find.text('GUIDANCE OFFICE'), findsNothing);
 
