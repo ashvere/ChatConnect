@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Release builds remove drawables that only Dart code names. These are
+     used by Kai's daily reminder notification (ReminderService), so keep
+     them, or the app fails to start in release mode. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_stat_kai,@drawable/notif_mascot" />

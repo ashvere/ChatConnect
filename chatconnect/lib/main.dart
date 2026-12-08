@@ -51,8 +51,18 @@ Future<void> main() async {
     );
     client = Supabase.instance.client;
   }
-  await HomeWidgetService.initialize();
-  await ReminderService.initialize();
+  // Home widget and reminders are extras: if either fails to set up, the
+  // app must still open.
+  try {
+    await HomeWidgetService.initialize();
+  } catch (e) {
+    debugPrint('Home widget not set up: $e');
+  }
+  try {
+    await ReminderService.initialize();
+  } catch (e) {
+    debugPrint('Reminders not set up: $e');
+  }
   runApp(
     ChatConnectApp(
       client: client,
