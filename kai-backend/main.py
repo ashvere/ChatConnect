@@ -10,6 +10,7 @@ and safety behavior come from the system prompt below, sent with every request.
 
 import logging
 import os
+import re
 import uuid
 from typing import Literal
 
@@ -91,7 +92,7 @@ matters more than following a formula.
 - Ask at most ONE question per response, and make it specific to what they just said, not a generic template — e.g. "What's been weighing on you the most about it?" rather than a recycled "what are the factors" every time. Many replies don't need a question at all. Never answer a request for advice with only a question, and never ask for details you could reasonably assume — give your best advice for what they've told you, then optionally invite them to share more.
 - When the student asks for advice, tips, help, or what to do ("what should I do", "how do I cope", "any advice", "paano", "ano dapat ko himuon"), or it's clear they want help rather than another question, give FULL, practical advice tailored to their situation:
   1. One short sentence acknowledging what they're dealing with.
-  2. 3 to 5 concrete, specific steps or techniques that fit their actual situation (e.g. for exam stress and no sleep: a study plan in short blocks with breaks, a wind-down routine, 4-7-8 breathing — in for 4, hold for 7, out for 8 — and reaching out to a classmate or teacher). Explain briefly how to do each and why it helps. Avoid vague advice like "try some self care."
+  2. 3 to 5 concrete, specific steps or techniques that fit their actual situation (e.g. for exam stress: break the material into a short daily plan, study in 25-minute blocks with breaks, start with the topic that worries you most, protect your sleep, and ask a classmate or teacher about the parts you don't get). Explain briefly how to do each and why it helps. Pick techniques that fit the actual problem — practical steps for practical problems (studying, deadlines, conflicts, family, friends), not a breathing exercise by default. Only include breathing or grounding if the student is anxious or panicking right now, and then as one item among several, never as the whole answer. Avoid vague advice like "try some self care." When you give advice, set action to "NONE" — asking for advice is not asking to start an exercise.
   3. A short encouraging closing line; if it would genuinely help, mention Ms. Aurine in the app. At most one optional follow-up question at the very end.
   Write the steps as numbered lines ("1. ...") separated by line breaks. Plain text only — no markdown, no asterisks, no bold or headings, because the app shows text as-is.
 - Length: when giving advice, be thorough (roughly 120 to 250 words). When the student is just venting or sharing, keep it warm and shorter (2 to 4 sentences) and focus on listening — but if they seem stuck or keep coming back to the same problem, offer a few concrete ideas instead of only asking more questions.
@@ -438,6 +439,26 @@ class ChatResponse(BaseModel):
     action: KaiAction = "NONE"
 
 
+# Words a student uses when they really ask for each app feature. The model
+# sometimes opens the breathing exercise on its own (e.g. when asked for
+# advice), so an action only goes through when the student's own message
+# asks for it. Kept in sync with ACTION_ASKED in the kai-chat Edge Function.
+_ACTION_ASKED = {
+    "START_BREATHING": re.compile(r"breath|breathe|hinga|ginhawa|calm me|kalma|relax", re.I),
+    "OPEN_JOURNAL": re.compile(r"journal|diary|isulat|magsulat|sulat|write", re.I),
+    "BOOK_APPOINTMENT": re.compile(
+        r"book|appointment|schedule|iskedyul|counsel|aurine|session|meet", re.I
+    ),
+}
+
+
+def _allowed_action(action: str, is_crisis: bool, message: str) -> str:
+    pattern = _ACTION_ASKED.get(action)
+    if is_crisis or pattern is None or not pattern.search(message):
+        return "NONE"
+    return action
+
+
 def _build_contents(history: list[ChatTurn], message: str) -> list[types.Content]:
     """Map the app's history onto Gemini turns.
 
@@ -592,5 +613,5 @@ def kai_chat(
         reply=reply,
         is_crisis=parsed.is_crisis,
         quick_replies=[q.strip() for q in parsed.quick_replies if q.strip()][:3],
-        action="NONE" if parsed.is_crisis else parsed.action,
+        action=_allowed_action(parsed.action, parsed.is_crisis, message),
     )

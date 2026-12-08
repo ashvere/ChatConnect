@@ -215,6 +215,26 @@ async function askGemini(history: Turn[], message: string): Promise<KaiReply | "
   return parsed;
 }
 
+// ---- Action guard -------------------------------------------------------
+
+/**
+ * Words a student uses when they really ask for each app feature (English,
+ * Filipino, Hiligaynon). The model sometimes opens the breathing exercise
+ * on its own, e.g. when asked for advice, so an action only goes through
+ * when the student's own message asks for it. Kai's reply is kept either way.
+ */
+const ACTION_ASKED: Record<string, RegExp> = {
+  START_BREATHING: /breath|breathe|hinga|ginhawa|calm me|kalma|relax/i,
+  OPEN_JOURNAL: /journal|diary|isulat|magsulat|sulat|write/i,
+  BOOK_APPOINTMENT:
+    /book|appointment|schedule|iskedyul|counsel|aurine|session|meet/i,
+};
+
+function allowedAction(action: string, isCrisis: boolean, message: string) {
+  if (isCrisis || !ACTIONS.includes(action) || action === "NONE") return "NONE";
+  return ACTION_ASKED[action]?.test(message) ? action : "NONE";
+}
+
 // ---- Replies for limits ---------------------------------------------------
 
 const limitReply = (reply: string) => ({
@@ -306,9 +326,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
           .map((q) => String(q).trim())
           .filter((q) => q)
           .slice(0, 3),
-        action: parsed.is_crisis || !ACTIONS.includes(parsed.action)
-          ? "NONE"
-          : parsed.action,
+        action: allowedAction(parsed.action, parsed.is_crisis, message),
       });
     } catch (e) {
       // Logs the error only, never the student's message.
