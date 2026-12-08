@@ -546,24 +546,37 @@ Future<void> showHelpAndSupport(BuildContext context) => _sheet(
   ],
 );
 
-void showAboutChatConnect(BuildContext context) => showAboutDialog(
+Future<void> showAboutChatConnect(BuildContext context) => showDialog<void>(
   context: context,
-  applicationName: 'ChatConnect',
-  applicationVersion: '1.0.0',
-  applicationIcon: ClipOval(
-    child: Image.asset('assets/pfp.png', width: 48, height: 48),
-  ),
-  applicationLegalese: 'Made for WVSU students with the WVSU Guidance Office.',
-  children: const [
-    SizedBox(height: 16),
-    Text(
-      'ChatConnect is a mental wellbeing app. It gives you Kai, an AI '
-      'companion, along with mood check-ins, a journal, goals, wellbeing '
-      'insights, and a way to reach the WVSU Guidance Office and Peer '
-      'Facilitators.\n\nIt is not an emergency service. If you are in '
-      'danger, use SOS.',
+  builder: (context) => AlertDialog(
+    icon: ClipOval(child: Image.asset('assets/pfp.png', width: 64, height: 64)),
+    title: const Column(
+      children: [
+        Text('ChatConnect'),
+        Text(
+          'Version 1.0.0',
+          style: TextStyle(fontSize: 13, color: AppColors.inkSoft),
+        ),
+      ],
     ),
-  ],
+    content: const SingleChildScrollView(
+      child: Text(
+        'ChatConnect is a mental wellbeing app for WVSU students. It gives '
+        'you Kai, an AI companion, along with mood check-ins, a journal, '
+        'goals, wellbeing insights, and a way to reach the WVSU Guidance '
+        'Office and Peer Facilitators.\n\nIt is not an emergency service. '
+        'If you are in danger, use SOS.\n\nMade for WVSU students with the '
+        'WVSU Guidance Office.',
+        textAlign: TextAlign.center,
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Close'),
+      ),
+    ],
+  ),
 );
 
 Future<void> showAiPrivacyPolicy(BuildContext context) => _sheet(

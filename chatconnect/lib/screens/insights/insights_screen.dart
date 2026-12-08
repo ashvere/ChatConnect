@@ -138,15 +138,22 @@ class _InsightsScreenState extends State<InsightsScreen> {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
-    final insights = context.watch<InsightsService>();
     final kaiInsights = context.watch<KaiSettings?>()?.insightsOn ?? true;
     final mood = context.watch<MoodService>();
+    final journal = context.watch<JournalService>();
+    final words = InsightsService.wordsFor(
+      moods: mood.entries,
+      journal: journal.entries,
+      since: DateTime.now().subtract(
+        Duration(days: const [7, 30, 365][_rangeIndex]),
+      ),
+    );
     final moodScore = mood.moodScorePercent;
     final checkInsThisWeek = mood.thisWeek.length;
     final trend = _trend(mood.entries, _rangeIndex);
     final achievements = InsightsService.achievementsFor(
       moods: mood.entries,
-      journal: context.watch<JournalService>().entries,
+      journal: journal.entries,
       goalsDone: context.watch<GoalsService>().doneCount,
     );
     final unlockedCount = achievements.where((a) => a.unlocked).length;
@@ -216,7 +223,13 @@ class _InsightsScreenState extends State<InsightsScreen> {
                         ],
                       ),
                       const SizedBox(height: 12),
-                      Text(insights.kaiInsight, style: textTheme.bodyMedium),
+                      Text(
+                        InsightsService.insightFor(
+                          moods: mood.entries,
+                          journal: journal.entries,
+                        ),
+                        style: textTheme.bodyMedium,
+                      ),
                       const SizedBox(height: 16),
                       SizedBox(
                         width: double.infinity,
@@ -425,7 +438,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                'Kai suggests focusing on sleep quality this weekend.',
+                                InsightsService.tipFor(mood.entries),
                                 style: TextStyle(
                                   color: AppColors.ink,
                                   fontSize: 13,
@@ -462,7 +475,15 @@ class _InsightsScreenState extends State<InsightsScreen> {
                       spacing: 12,
                       runSpacing: 8,
                       children: [
-                        for (final w in insights.wordCloud)
+                        if (words.isEmpty)
+                          Text(
+                            'Write in your journal or add a note to a '
+                            'check-in, and the words you use most will '
+                            'show up here.',
+                            textAlign: TextAlign.center,
+                            style: textTheme.bodyMedium,
+                          ),
+                        for (final w in words)
                           Text(
                             w.text,
                             style: TextStyle(
