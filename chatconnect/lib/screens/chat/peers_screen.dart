@@ -8,10 +8,9 @@ import '../../services/student_support_service.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/glass_card.dart';
 import '../../widgets/gradient_background.dart';
-import '../counselor/time_ago.dart';
 
-/// Peer Facilitators a student can message, their peer chats, and (for a
-/// Peer Facilitator) the students who wrote to them.
+/// Peer Facilitators a student can message. A Peer Facilitator answers
+/// students in the Guidance Office portal, not here.
 class PeersScreen extends StatelessWidget {
   const PeersScreen({super.key});
 
@@ -34,9 +33,6 @@ class PeersScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     final service = context.watch<StudentSupportService>();
-    final toMe = service.peerThreads
-        .where((t) => t.peerId == service.me)
-        .toList();
 
     Widget label(String text) => Padding(
       padding: const EdgeInsets.only(top: 20, bottom: 10),
@@ -81,15 +77,16 @@ class PeersScreen extends StatelessWidget {
                 ),
               ),
               if (service.amPeer) ...[
-                label('Students who wrote to you'),
-                if (toMe.isEmpty)
-                  Text('No messages yet.', style: textTheme.bodyMedium),
-                for (final t in toMe)
-                  _Tile(
-                    title: t.studentName,
-                    subtitle: 'Last message ${timeAgo(t.lastMessageAt)}',
-                    onTap: () => context.go('/peers/${t.id}'),
+                const SizedBox(height: 12),
+                GlassCard(
+                  color: AppColors.clayLavender,
+                  child: Text(
+                    'You are a Peer Facilitator. Answer students who write '
+                    'to you in the Guidance Office portal on a computer, '
+                    'signing in with this same account.',
+                    style: textTheme.bodyMedium?.copyWith(color: AppColors.ink),
                   ),
+                ),
               ],
               label('Talk to a peer'),
               if (service.directory.isEmpty)

@@ -215,6 +215,100 @@ class CounselorShell extends StatelessWidget {
   }
 }
 
+/// The same portal for a Peer Facilitator: same sidebar and layout, but only
+/// their own peer chats. Peers never see alerts, records, notes,
+/// appointments, reports or settings.
+class PeerShell extends StatelessWidget {
+  const PeerShell({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final location = GoRouterState.of(context).matchedLocation;
+    final me = context.watch<AuthService>().currentUser;
+    final wide = MediaQuery.sizeOf(context).width >= 900;
+    void signOut() => context.read<AuthService>().signOut();
+
+    return Scaffold(
+      body: GradientBackground(
+        child: SafeArea(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 0, 16),
+                child: Clay(
+                  borderRadius: 28,
+                  padding: EdgeInsets.symmetric(
+                    vertical: 20,
+                    horizontal: wide ? 16 : 10,
+                  ),
+                  child: SizedBox(
+                    width: wide ? 220 : 56,
+                    child: Column(
+                      crossAxisAlignment: wide
+                          ? CrossAxisAlignment.stretch
+                          : CrossAxisAlignment.center,
+                      children: [
+                        _Brand(wide: wide),
+                        const SizedBox(height: 28),
+                        _NavItem(
+                          icon: PhosphorIconsFill.chatsCircle,
+                          label: 'Chats',
+                          badge: 0,
+                          selected: location.startsWith('/peer'),
+                          wide: wide,
+                          onTap: () => context.go('/peer'),
+                        ),
+                        const Spacer(),
+                        if (wide && me != null) ...[
+                          Text(
+                            me.fullName.isNotEmpty ? me.fullName : 'Student',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.onSurface,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const Text(
+                            'Peer Facilitator',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppColors.onSurfaceVariant,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+                        wide
+                            ? OutlinedButton.icon(
+                                onPressed: signOut,
+                                icon: const Icon(
+                                  PhosphorIconsBold.signOut,
+                                  size: 18,
+                                ),
+                                label: const Text('Sign out'),
+                              )
+                            : IconButton(
+                                tooltip: 'Sign out',
+                                onPressed: signOut,
+                                icon: const Icon(PhosphorIconsBold.signOut),
+                                color: AppColors.primary,
+                              ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              Expanded(child: ReadableWidth(maxWidth: 1100, child: child)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _Brand extends StatelessWidget {
   const _Brand({required this.wide});
 

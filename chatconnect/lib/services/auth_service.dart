@@ -109,7 +109,7 @@ class EmailNotConfirmedException implements Exception {
 
 /// Shown when someone signs in to the app meant for the other role.
 String wrongAppMessage(UserRole appRole) => appRole == UserRole.counselor
-    ? 'This app is for Guidance Office staff only. Students, please use the '
-          'ChatConnect mobile app.'
+    ? 'This app is for Guidance Office staff and approved Peer Facilitators. '
+          'Students, please use the ChatConnect mobile app.'
     : 'Counselor accounts sign in through the ChatConnect Guidance Office '
           'web app.';

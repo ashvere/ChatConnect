@@ -95,7 +95,8 @@ class _CounselorLoginScreenState extends State<CounselorLoginScreen> {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            'For WVSU Guidance Office staff only',
+                            'For WVSU Guidance Office staff and Peer '
+                            'Facilitators',
                             textAlign: TextAlign.center,
                             style: textTheme.bodyMedium,
                           ),
@@ -109,7 +110,7 @@ class _CounselorLoginScreenState extends State<CounselorLoginScreen> {
                                 PhosphorIconsRegular.envelope,
                                 color: AppColors.onSurfaceVariant,
                               ),
-                              hintText: 'Staff email',
+                              hintText: 'WVSU email',
                             ),
                           ),
                           const SizedBox(height: 16),
@@ -164,7 +165,9 @@ class _CounselorLoginScreenState extends State<CounselorLoginScreen> {
                     Text(
                       BackendConfig.supabaseEnabled
                           ? 'Counselor accounts are set up by the system '
-                                'administrator.'
+                                'administrator. Peer Facilitators sign in with '
+                                'their student account once a counselor '
+                                'approves them.'
                           : 'Offline demo: any email and password signs in '
                                 'as the sample counselor.',
                       textAlign: TextAlign.center,

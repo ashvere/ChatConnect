@@ -13,9 +13,15 @@ import 'google_login.dart';
 ///
 /// Each app accepts one role only: the student app ([UserRole.student]) and
 /// the Guidance Office web app ([UserRole.counselor]). Signing in with the
-/// other kind of account is refused.
+/// other kind of account is refused. With [allowPeers] (the web app), an
+/// approved, active Peer Facilitator's student account is let in too, to a
+/// peer-only view, without the staff ID step.
 class SupabaseAuthService extends AuthService {
-  SupabaseAuthService(this._client, {required this.appRole}) {
+  SupabaseAuthService(
+    this._client, {
+    required this.appRole,
+    this.allowPeers = false,
+  }) {
     _sub = _client.auth.onAuthStateChange.listen(
       (state) => _syncSession(state.session),
     );
@@ -25,6 +31,7 @@ class SupabaseAuthService extends AuthService {
 
   final SupabaseClient _client;
   final UserRole appRole;
+  final bool allowPeers;
   late final StreamSubscription<AuthState> _sub;
   UserProfile? _currentUser;
   UserProfile? _pendingIdUser;
@@ -51,7 +58,10 @@ class SupabaseAuthService extends AuthService {
     }
     try {
       final profile = await _loadProfile(session.user.id);
-      if (profile.role != appRole) {
+      if (await _isPeerLogin(profile)) {
+        _currentUser = profile;
+        _pendingIdUser = null;
+      } else if (profile.role != appRole) {
         // A saved session for the wrong kind of account: drop it.
         await _client.auth.signOut();
         _currentUser = null;
@@ -81,6 +91,20 @@ class SupabaseAuthService extends AuthService {
     return UserProfile.fromRow(row);
   }
 
+  /// A student account signing in to the web app as a Peer Facilitator.
+  Future<bool> _isPeerLogin(UserProfile profile) async {
+    if (!allowPeers || profile.role != UserRole.student) return false;
+    try {
+      return await _client.rpc(
+            'is_active_peer',
+            params: {'p_user': profile.id},
+          ) ==
+          true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   @override
   Future<void> signIn({
     required String identifier,
@@ -101,11 +125,13 @@ class SupabaseAuthService extends AuthService {
       final user = res.user;
       if (user == null) throw Exception('Sign-in failed. Please try again.');
       final profile = await _loadProfile(user.id);
-      if (profile.role != appRole) {
+      if (await _isPeerLogin(profile)) {
+        _currentUser = profile;
+        _pendingIdUser = null;
+      } else if (profile.role != appRole) {
         await _client.auth.signOut();
         throw Exception(wrongAppMessage(appRole));
-      }
-      if (appRole == UserRole.counselor) {
+      } else if (appRole == UserRole.counselor) {
         // Step 2: the staff school ID screen (see verifyStaffId).
         _currentUser = null;
         _pendingIdUser = profile;

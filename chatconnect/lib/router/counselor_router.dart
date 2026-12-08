@@ -10,7 +10,9 @@ import '../screens/counselor/counselor_chats_screen.dart';
 import '../screens/counselor/counselor_inbox_screen.dart';
 import '../screens/counselor/counselor_login_screen.dart';
 import '../screens/counselor/counselor_shell.dart';
+import '../screens/chat/peers_screen.dart';
 import '../screens/counselor/marks_chat_read.dart';
+import '../screens/counselor/peer_inbox_screen.dart';
 import '../screens/counselor/reports_screen.dart';
 import '../screens/counselor/settings_screen.dart';
 import '../screens/counselor/staff_id_screen.dart';
@@ -19,6 +21,7 @@ import '../screens/counselor/students_screen.dart';
 import '../services/auth_service.dart';
 import '../services/counselor_service.dart';
 import '../services/office_service.dart';
+import '../services/student_support_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 
@@ -36,7 +39,13 @@ GoRouter buildCounselorRouter(AuthService authService) {
       if (authService.currentUser == null) {
         return location == '/login' ? null : '/login';
       }
-      if (location == '/login' || location == '/verify-id') return '/counselor';
+      // A Peer Facilitator only ever sees their own peer chats.
+      final isPeer = !authService.currentUser!.isCounselor;
+      final onPeerPage = location == '/peer' || location.startsWith('/peer/');
+      if (isPeer) return onPeerPage ? null : '/peer';
+      if (onPeerPage || location == '/login' || location == '/verify-id') {
+        return '/counselor';
+      }
       return null;
     },
     routes: [
@@ -47,6 +56,42 @@ GoRouter buildCounselorRouter(AuthService authService) {
       GoRoute(
         path: '/verify-id',
         builder: (context, state) => const StaffIdScreen(),
+      ),
+      ShellRoute(
+        builder: (context, state, child) => PeerShell(child: child),
+        routes: [
+          GoRoute(
+            path: '/peer',
+            builder: (context, state) => const PeerInboxScreen(),
+          ),
+          GoRoute(
+            path: '/peer/:threadId',
+            builder: (context, state) {
+              final id = state.pathParameters['threadId']!;
+              final thread = context.watch<StudentSupportService>().peerThread(
+                id,
+              );
+              return ThreadChatScreen(
+                key: ValueKey(id),
+                threadId: id,
+                repository: context.read<PeerChatRepository>(),
+                title: thread?.studentName ?? 'Student',
+                subtitle: 'Student',
+                onBack: () => context.go('/peer'),
+                checkCrisis: false,
+                emptyText: 'No messages yet.',
+                headerAction: IconButton(
+                  tooltip: 'Alert the Guidance Office',
+                  onPressed: () => escalatePeerChat(context, id),
+                  icon: const Icon(
+                    PhosphorIconsFill.warningCircle,
+                    color: AppColors.error,
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
       ),
       ShellRoute(
         builder: (context, state, child) => CounselorShell(child: child),

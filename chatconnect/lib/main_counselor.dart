@@ -14,6 +14,7 @@ import 'services/meet_scheduler.dart';
 import 'services/mock_auth_service.dart';
 import 'services/office_service.dart';
 import 'services/session_notes_repository.dart';
+import 'services/student_support_service.dart';
 import 'services/supabase_auth_service.dart';
 import 'services/table_store.dart';
 
@@ -74,7 +75,11 @@ class CounselorApp extends StatelessWidget {
         ),
         ChangeNotifierProvider<AuthService>(
           create: (_) => client != null
-              ? SupabaseAuthService(client, appRole: UserRole.counselor)
+              ? SupabaseAuthService(
+                  client,
+                  appRole: UserRole.counselor,
+                  allowPeers: true,
+                )
               : MockAuthService(demoStore: store, appRole: UserRole.counselor),
         ),
         Provider<CounselorChatRepository>(
@@ -105,6 +110,24 @@ class CounselorApp extends StatelessWidget {
               auth,
             );
           },
+        ),
+        // Peer Facilitators' own chats (the peer-only view, /peer).
+        Provider<TableStore>(
+          create: (context) {
+            final auth = context.read<AuthService>();
+            return client != null
+                ? SupabaseTableStore(client)
+                : (store!.tables..currentUid = () => auth.currentUser?.id);
+          },
+        ),
+        ChangeNotifierProvider(
+          create: (context) => StudentSupportService(
+            context.read<TableStore>(),
+            context.read<AuthService>(),
+          ),
+        ),
+        Provider(
+          create: (context) => PeerChatRepository(context.read<TableStore>()),
         ),
       ],
       child: const CounselorRouterProvider(),
