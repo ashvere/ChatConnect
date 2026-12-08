@@ -7,6 +7,8 @@ import 'package:provider/provider.dart';
 import '../../models/insights_models.dart';
 import '../../models/mood_entry.dart';
 import '../../services/insights_service.dart';
+import '../../services/goals_service.dart';
+import '../../services/journal_service.dart';
 import '../../services/kai_settings.dart';
 import '../../services/mood_service.dart';
 import '../../theme/app_colors.dart';
@@ -18,7 +20,11 @@ import '../../widgets/gradient_background.dart';
 import 'widgets/mood_trend_chart.dart';
 
 class InsightsScreen extends StatefulWidget {
-  const InsightsScreen({super.key});
+  const InsightsScreen({super.key, this.showRecommendations = false});
+
+  /// Scroll straight to "Personalized for you" (Profile → AI
+  /// Recommendations).
+  final bool showRecommendations;
 
   @override
   State<InsightsScreen> createState() => _InsightsScreenState();
@@ -26,6 +32,28 @@ class InsightsScreen extends StatefulWidget {
 
 class _InsightsScreenState extends State<InsightsScreen> {
   int _rangeIndex = 0;
+  final _recommendationsKey = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.showRecommendations) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _scrollToRecommendations(),
+      );
+    }
+  }
+
+  void _scrollToRecommendations() {
+    final target = _recommendationsKey.currentContext;
+    if (target == null) return;
+    Scrollable.ensureVisible(
+      target,
+      duration: const Duration(milliseconds: 500),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
   static const _ranges = ['This Week', 'This Month', 'This Year'];
 
   /// Buckets check-ins for the selected range: the last 7 days, the last
@@ -112,9 +140,16 @@ class _InsightsScreenState extends State<InsightsScreen> {
     final textTheme = Theme.of(context).textTheme;
     final insights = context.watch<InsightsService>();
     final kaiInsights = context.watch<KaiSettings?>()?.insightsOn ?? true;
-    final summary = insights.weeklySummary;
     final mood = context.watch<MoodService>();
+    final moodScore = mood.moodScorePercent;
+    final checkInsThisWeek = mood.thisWeek.length;
     final trend = _trend(mood.entries, _rangeIndex);
+    final achievements = InsightsService.achievementsFor(
+      moods: mood.entries,
+      journal: context.watch<JournalService>().entries,
+      goalsDone: context.watch<GoalsService>().doneCount,
+    );
+    final unlockedCount = achievements.where((a) => a.unlocked).length;
 
     // "This Week at a Glance": last 7 days vs the 7 before.
     final now = DateTime.now();
@@ -186,7 +221,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
                       SizedBox(
                         width: double.infinity,
                         child: ElevatedButton.icon(
-                          onPressed: () {},
+                          onPressed: _scrollToRecommendations,
                           icon: const Icon(PhosphorIconsFill.arrowRight),
                           label: const Text('View AI Recommendations'),
                         ),
@@ -321,9 +356,9 @@ class _InsightsScreenState extends State<InsightsScreen> {
                         const SizedBox(width: 12),
                         Expanded(
                           child: _StatBox(
-                            label: 'Total Chats',
+                            label: 'Check-ins',
                             child: Text(
-                              '${summary.totalChats}',
+                              '$checkInsThisWeek',
                               style: textTheme.headlineSmall,
                             ),
                           ),
@@ -344,14 +379,14 @@ class _InsightsScreenState extends State<InsightsScreen> {
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               const Text(
-                                'Coping Score',
+                                'Mood Score',
                                 style: TextStyle(
                                   fontSize: 12,
                                   color: AppColors.outline,
                                 ),
                               ),
                               Text(
-                                '${summary.copingScorePercent}%',
+                                moodScore == null ? '–' : '$moodScore%',
                                 style: const TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w700,
@@ -364,7 +399,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
                           ClipRRect(
                             borderRadius: BorderRadius.circular(999),
                             child: LinearProgressIndicator(
-                              value: summary.copingScorePercent / 100,
+                              value: (moodScore ?? 0) / 100,
                               minHeight: 8,
                               backgroundColor: AppColors.claySurface,
                               color: AppColors.clayMintInk,
@@ -448,6 +483,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
               const SizedBox(height: 24),
               Text(
                 'PERSONALIZED FOR YOU',
+                key: _recommendationsKey,
                 style: textTheme.labelMedium?.copyWith(letterSpacing: 1.5),
               ),
               const SizedBox(height: 12),
@@ -475,52 +511,30 @@ class _InsightsScreenState extends State<InsightsScreen> {
                           size: 38,
                         ),
                         const SizedBox(width: 12),
-                        Text('Achievements', style: textTheme.headlineSmall),
+                        Expanded(
+                          child: Text(
+                            'Achievements',
+                            style: textTheme.headlineSmall,
+                          ),
+                        ),
+                        Text(
+                          '$unlockedCount/${achievements.length}',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.clayButterInk,
+                          ),
+                        ),
                       ],
                     ),
                     const SizedBox(height: 16),
                     SizedBox(
-                      height: 88,
+                      height: 104,
                       child: ListView.separated(
                         scrollDirection: Axis.horizontal,
-                        itemCount: insights.achievements.length,
+                        itemCount: achievements.length,
                         separatorBuilder: (_, _) => const SizedBox(width: 16),
-                        itemBuilder: (context, i) {
-                          final a = insights.achievements[i];
-                          return Opacity(
-                            opacity: a.unlocked ? 1 : 0.5,
-                            child: Column(
-                              children: [
-                                Container(
-                                  width: 56,
-                                  height: 56,
-                                  decoration: BoxDecoration(
-                                    color: AppColors.clayButter,
-                                    shape: BoxShape.circle,
-                                    boxShadow: clayShadows(0.5),
-                                  ),
-                                  child: Icon(
-                                    a.icon,
-                                    color: AppColors.clayButterInk,
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                SizedBox(
-                                  width: 64,
-                                  child: Text(
-                                    a.title,
-                                    textAlign: TextAlign.center,
-                                    style: const TextStyle(
-                                      fontSize: 9,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.ink,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          );
-                        },
+                        itemBuilder: (context, i) =>
+                            _AchievementBadge(achievement: achievements[i]),
                       ),
                     ),
                   ],
@@ -648,6 +662,93 @@ class _TrendEmpty extends StatelessWidget {
             label: const Text('Check in now'),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// One badge; tap it to see how it's earned and how close you are.
+class _AchievementBadge extends StatelessWidget {
+  const _AchievementBadge({required this.achievement});
+
+  final Achievement achievement;
+
+  @override
+  Widget build(BuildContext context) {
+    final a = achievement;
+    return GestureDetector(
+      onTap: () => showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          icon: Icon(a.icon, color: AppColors.clayButterInk, size: 36),
+          title: Text(a.title),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(a.description, textAlign: TextAlign.center),
+              const SizedBox(height: 16),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(99),
+                child: LinearProgressIndicator(
+                  value: a.progress / a.goal,
+                  minHeight: 8,
+                  color: AppColors.clayButterInk,
+                  backgroundColor: AppColors.clayButter,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                a.unlocked ? 'Unlocked! 🎉' : '${a.progress} of ${a.goal}',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      ),
+      child: Opacity(
+        opacity: a.unlocked ? 1 : 0.45,
+        child: Column(
+          children: [
+            Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(
+                color: AppColors.clayButter,
+                shape: BoxShape.circle,
+                boxShadow: clayShadows(0.5),
+              ),
+              child: Icon(
+                a.unlocked ? a.icon : PhosphorIconsFill.lock,
+                color: AppColors.clayButterInk,
+              ),
+            ),
+            const SizedBox(height: 6),
+            SizedBox(
+              width: 64,
+              child: Text(
+                a.title,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                style: const TextStyle(
+                  fontSize: 9,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.ink,
+                ),
+              ),
+            ),
+            if (!a.unlocked)
+              Text(
+                '${a.progress}/${a.goal}',
+                style: const TextStyle(fontSize: 9, color: AppColors.inkSoft),
+              ),
+          ],
+        ),
       ),
     );
   }

@@ -9,7 +9,7 @@ import '../../widgets/clay.dart';
 import '../../widgets/glass_card.dart';
 
 /// Profile setting for Kai's daily check-in reminder: on/off, time, and a
-/// preview of today's message.
+/// preview of one of Kai's messages.
 class ReminderSetting extends StatefulWidget {
   const ReminderSetting({super.key});
 

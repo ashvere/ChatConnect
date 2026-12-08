@@ -126,6 +126,7 @@ class KaiHubScreen extends StatelessWidget {
                             onTap: () => switch (f.$1) {
                               'Calm Me' => BreathingExercise.show(context),
                               'Journal' => context.push('/journal'),
+                              'Goals' => context.push('/goals'),
                               'Insights' => context.go('/insights'),
                               _ => null,
                             },

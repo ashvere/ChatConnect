@@ -13,6 +13,7 @@ import '../screens/dashboard/widgets/check_in_sheet.dart';
 import '../screens/chat/chat_screen.dart';
 import '../screens/dashboard/dashboard_screen.dart';
 import '../screens/insights/insights_screen.dart';
+import '../screens/goals/goals_screen.dart';
 import '../screens/journal/journal_screen.dart';
 import '../screens/chat/messages_screen.dart';
 import '../screens/chat/office_notice.dart';
@@ -193,7 +194,11 @@ GoRouter buildAppRouter(AuthService authService, TermsConsent termsConsent) {
           ),
           GoRoute(
             path: '/insights',
-            builder: (context, state) => const InsightsScreen(),
+            builder: (context, state) => InsightsScreen(
+              key: ValueKey(state.uri.toString()),
+              showRecommendations:
+                  state.uri.queryParameters['section'] == 'recommendations',
+            ),
           ),
           GoRoute(
             path: '/kai-hub',
@@ -209,6 +214,7 @@ GoRouter buildAppRouter(AuthService authService, TermsConsent termsConsent) {
         path: '/journal',
         builder: (context, state) => const JournalScreen(),
       ),
+      GoRoute(path: '/goals', builder: (context, state) => const GoalsScreen()),
       GoRoute(
         path: '/appointment',
         builder: (context, state) => const AppointmentScreen(),

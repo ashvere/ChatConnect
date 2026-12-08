@@ -13,6 +13,8 @@ import 'services/crisis_alert_reporter.dart';
 import 'services/demo/demo_store.dart';
 import 'services/insights_service.dart';
 import 'services/journal_service.dart';
+import 'services/emergency_contact_service.dart';
+import 'services/goals_service.dart';
 import 'services/kai_settings.dart';
 import 'services/home_widget_service.dart';
 import 'services/reminder_service.dart';
@@ -102,6 +104,13 @@ class ChatConnectApp extends StatelessWidget {
         ),
         ChangeNotifierProvider(
           create: (context) => KaiSettings(context.read<AuthService>()),
+        ),
+        ChangeNotifierProvider(
+          create: (context) => GoalsService(context.read<AuthService>()),
+        ),
+        ChangeNotifierProvider(
+          create: (context) =>
+              EmergencyContactService(context.read<AuthService>()),
         ),
         ChangeNotifierProvider(
           create: (context) => AppointmentService(

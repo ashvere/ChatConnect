@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' show Color, TimeOfDay;
@@ -20,11 +21,11 @@ class _KaiMessage {
 }
 
 /// Kai's daily check-in reminder: one gentle local notification a day at
-/// the student's chosen time, with the mascot, a rotating message, and
+/// the student's chosen time, with the mascot, a random message, and
 /// "Check in" / "Breathe with me" buttons. Nothing is sent to a server.
 ///
 /// Notifications are scheduled [_daysAhead] days ahead and refreshed every
-/// time the app opens, so the messages rotate and today's is skipped once
+/// time the app opens, so the messages change and today's is skipped once
 /// the student has already checked in.
 class ReminderService {
   ReminderService._();
@@ -48,6 +49,8 @@ class ReminderService {
   static const _channelId = 'kai_daily_checkin_v2';
   static const _oldChannelIds = ['kai_daily_checkin'];
 
+  /// Kai's messages. Each day gets one at random, never the same as the
+  /// day before, so the wording keeps changing.
   static const _messages = [
     _KaiMessage(
       'How are you today? 💜',
@@ -85,7 +88,90 @@ class ReminderService {
       "Whatever today brings, you don't have to face it alone. Want to chat?",
       'chatconnect://kai',
     ),
+    _KaiMessage(
+      'Kai here! ✨',
+      'What is one word for how you feel today? Tap to tell me.',
+      'chatconnect://checkin',
+    ),
+    _KaiMessage(
+      'Rest is productive too 😴',
+      'Long day? Unclench your jaw, drop your shoulders, and breathe with me.',
+      'chatconnect://breathe',
+    ),
+    _KaiMessage(
+      'Proud of you 🌟',
+      'You showed up today, and that counts. How are you holding up?',
+      'chatconnect://checkin',
+    ),
+    _KaiMessage(
+      'Got a minute? ⏳',
+      "Let's slow down together: in for 4, hold for 7, out for 8.",
+      'chatconnect://breathe',
+    ),
+    _KaiMessage(
+      'Hello, friend 🐾',
+      "I saved a spot for you. Tell me about your day, good or bad.",
+      'chatconnect://kai',
+    ),
+    _KaiMessage(
+      'Mood check! 🎈',
+      'Happy, okay, tired, stressed? Every feeling is welcome here.',
+      'chatconnect://checkin',
+    ),
+    _KaiMessage(
+      'Study break? 📚',
+      'Your brain works better after a short pause. Breathe with me for a '
+          'minute.',
+      'chatconnect://breathe',
+    ),
+    _KaiMessage(
+      'Be gentle with yourself 🌷',
+      "You're doing the best you can. Want to talk about it?",
+      'chatconnect://kai',
+    ),
+    _KaiMessage(
+      'Little wins count 🏆',
+      'Drank water? Got out of bed? That is a win. How is today going?',
+      'chatconnect://checkin',
+    ),
+    _KaiMessage(
+      'Feeling stuck? 🌀',
+      'It is okay to not be okay. I am here to listen whenever you are '
+          'ready.',
+      'chatconnect://kai',
+    ),
+    _KaiMessage(
+      'Kumusta ka? 💜',
+      "It's Kai! How are you really feeling today?",
+      'chatconnect://checkin',
+    ),
+    _KaiMessage(
+      'Breathe in calm 🍃',
+      'One minute, just you and your breath. Ready when you are.',
+      'chatconnect://breathe',
+    ),
+    _KaiMessage(
+      'Sending a hug 🤗',
+      'Hard days pass. Tap if you want some company from Kai.',
+      'chatconnect://kai',
+    ),
   ];
+
+  static final _random = Random();
+  static int? _lastPreview;
+
+  /// [count] random message indexes, no index twice in a row.
+  static List<int> _randomPicks(int count) {
+    final picks = <int>[];
+    for (var i = 0; i < count; i++) {
+      int next;
+      do {
+        next = _random.nextInt(_messages.length);
+      } while (picks.isNotEmpty && next == picks.last);
+      picks.add(next);
+    }
+    return picks;
+  }
 
   static bool get _supported =>
       !kIsWeb && (Platform.isAndroid || Platform.isIOS);
@@ -279,12 +365,8 @@ class ReminderService {
     await _cancelScheduled();
     if (!enabled) return;
 
-    // Rotate by calendar day so each day gets a different message.
-    final epochDay = DateTime.utc(
-      now.year,
-      now.month,
-      now.day,
-    ).difference(DateTime.utc(2026)).inDays;
+    // A random message each day, never the same two days in a row.
+    final picks = _randomPicks(_daysAhead);
     for (var d = 0; d < _daysAhead; d++) {
       final when = tz.TZDateTime(
         tz.local,
@@ -296,7 +378,7 @@ class ReminderService {
       );
       if (!when.isAfter(now)) continue;
       if (d == 0 && checkedInToday) continue;
-      final m = _messages[(epochDay + d) % _messages.length];
+      final m = _messages[picks[d]];
       await _plugin.zonedSchedule(
         id: _idBase + d,
         scheduledDate: when,
@@ -309,17 +391,16 @@ class ReminderService {
     }
   }
 
-  /// Shows today's message right now, so the student can preview it.
+  /// Shows a random message right now, so the student can preview one.
   static Future<void> sendPreview() async {
     if (!_supported) return;
     if (!await _requestPermission()) return;
-    final now = DateTime.now();
-    final day = DateTime.utc(
-      now.year,
-      now.month,
-      now.day,
-    ).difference(DateTime.utc(2026)).inDays;
-    final m = _messages[day % _messages.length];
+    int i;
+    do {
+      i = _random.nextInt(_messages.length);
+    } while (i == _lastPreview);
+    _lastPreview = i;
+    final m = _messages[i];
     await _plugin.show(
       id: _testId,
       title: m.title,

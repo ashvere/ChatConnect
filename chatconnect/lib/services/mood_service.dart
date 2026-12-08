@@ -49,9 +49,6 @@ class MoodService extends ChangeNotifier {
     'Anxious': '😰',
   };
 
-  // Not backed by check-ins yet; kept as the dashboard's sample value.
-  int tasksDone = 3;
-
   List<MoodEntry> get entries => List.unmodifiable(_entries);
 
   /// Consecutive days, ending today (or yesterday, so the streak doesn't
@@ -68,13 +65,18 @@ class MoodService extends ChangeNotifier {
     return streak;
   }
 
-  /// Average check-in score over the last 7 days, as a percentage. 0 when
-  /// there are no check-ins in that window.
-  int get moodScorePercent {
+  /// Check-ins from the last 7 days, newest first.
+  List<MoodEntry> get thisWeek {
     final since = DateTime.now().subtract(const Duration(days: 7));
-    final recent = _entries.where((e) => e.createdAt.isAfter(since));
-    final avg = averageScore(recent);
-    return avg == null ? 0 : (avg * 10).round();
+    return _entries.where((e) => e.createdAt.isAfter(since)).toList();
+  }
+
+  /// Average check-in score over the last 7 days, as a percentage (the
+  /// Insights tab's "Average Mood" × 10, so both always agree). Null when
+  /// there are no check-ins in that window.
+  int? get moodScorePercent {
+    final avg = averageScore(thisWeek);
+    return avg == null ? null : (avg * 10).round();
   }
 
   /// Mean 0–10 score of [entries], or null if empty.
@@ -142,7 +144,6 @@ class MoodService extends ChangeNotifier {
     );
     // Shown right away; the save happens in the background.
     _entries.insert(0, entry);
-    tasksDone += 1;
     notifyListeners();
     unawaited(_save(entry));
   }

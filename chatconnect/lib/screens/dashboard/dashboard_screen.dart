@@ -8,6 +8,7 @@ import '../../constants/mental_health_quotes.dart';
 import '../../models/chat_session.dart';
 import '../../services/auth_service.dart';
 import '../../services/chat_repository.dart';
+import '../../services/goals_service.dart';
 import '../../services/home_widget_service.dart';
 import '../../services/mood_service.dart';
 import '../../theme/app_colors.dart';
@@ -330,8 +331,9 @@ class DashboardScreen extends StatelessWidget {
                         icon: PhosphorIconsFill.checkCircle,
                         color: AppColors.clayMint,
                         iconColor: AppColors.clayMintInk,
-                        value: '${mood.tasksDone}',
-                        label: 'Tasks Done',
+                        value: '${context.watch<GoalsService>().doneCount}',
+                        label: 'Goals Done',
+                        onTap: () => context.push('/goals'),
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -340,7 +342,10 @@ class DashboardScreen extends StatelessWidget {
                         icon: PhosphorIconsFill.heart,
                         color: AppColors.clayRose,
                         iconColor: AppColors.clayRoseInk,
-                        value: '${mood.moodScorePercent}%',
+                        // "–" until the first check-in of the week.
+                        value: mood.moodScorePercent == null
+                            ? '–'
+                            : '${mood.moodScorePercent}%',
                         label: 'Mood Score',
                       ),
                     ),
@@ -354,7 +359,10 @@ class DashboardScreen extends StatelessWidget {
                       'Recent Conversations',
                       style: textTheme.headlineSmall,
                     ),
-                    TextButton(onPressed: () {}, child: const Text('View All')),
+                    TextButton(
+                      onPressed: () => context.go('/chat'),
+                      child: const Text('View All'),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 8),
@@ -537,6 +545,7 @@ class _StatCard extends StatelessWidget {
     required this.iconColor,
     required this.value,
     required this.label,
+    this.onTap,
   });
 
   final IconData icon;
@@ -544,11 +553,12 @@ class _StatCard extends StatelessWidget {
   final Color iconColor;
   final String value;
   final String label;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
-    return GlassCard(
+    final card = GlassCard(
       padding: const EdgeInsets.symmetric(vertical: 16),
       borderRadius: 24,
       child: Column(
@@ -569,6 +579,14 @@ class _StatCard extends StatelessWidget {
         ],
       ),
     );
+    final tap = onTap;
+    return tap == null
+        ? card
+        : GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: tap,
+            child: card,
+          );
   }
 }
 

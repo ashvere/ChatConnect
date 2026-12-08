@@ -19,47 +19,57 @@ class JournalScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
-    return Scaffold(
-      body: GradientBackground(
-        child: SafeArea(
-          child: Column(
-            children: [
-              _JournalHeader(onBack: () => Navigator.of(context).maybePop()),
-              Expanded(
-                child: Consumer<JournalService>(
-                  builder: (context, journal, _) {
-                    final entries = journal.entries;
-                    if (entries.isEmpty) {
-                      return Center(
-                        child: Text(
-                          'No entries yet. Tap + to write your first one.',
-                          style: textTheme.bodyMedium,
-                          textAlign: TextAlign.center,
+    // Opened with go() (e.g. a deep link) there is nothing to pop back
+    // to, so both the arrow and the system back button fall back to home.
+    void goBack() =>
+        context.canPop() ? context.pop() : context.go('/dashboard');
+    return PopScope(
+      canPop: context.canPop(),
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) context.go('/dashboard');
+      },
+      child: Scaffold(
+        body: GradientBackground(
+          child: SafeArea(
+            child: Column(
+              children: [
+                _JournalHeader(onBack: goBack),
+                Expanded(
+                  child: Consumer<JournalService>(
+                    builder: (context, journal, _) {
+                      final entries = journal.entries;
+                      if (entries.isEmpty) {
+                        return Center(
+                          child: Text(
+                            'No entries yet. Tap + to write your first one.',
+                            style: textTheme.bodyMedium,
+                            textAlign: TextAlign.center,
+                          ),
+                        );
+                      }
+                      return ListView.separated(
+                        padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+                        itemCount: entries.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 16),
+                        itemBuilder: (context, i) => _JournalEntryCard(
+                          key: ValueKey(entries[i].id),
+                          entry: entries[i],
                         ),
                       );
-                    }
-                    return ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-                      itemCount: entries.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 16),
-                      itemBuilder: (context, i) => _JournalEntryCard(
-                        key: ValueKey(entries[i].id),
-                        entry: entries[i],
-                      ),
-                    );
-                  },
+                    },
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
-      ),
-      floatingActionButton: FloatingActionButton(
-        backgroundColor: AppColors.primaryContainer,
-        onPressed: () => _openComposer(context),
-        child: const Icon(
-          PhosphorIconsBold.plus,
-          color: AppColors.onPrimaryContainer,
+        floatingActionButton: FloatingActionButton(
+          backgroundColor: AppColors.primaryContainer,
+          onPressed: () => _openComposer(context),
+          child: const Icon(
+            PhosphorIconsBold.plus,
+            color: AppColors.onPrimaryContainer,
+          ),
         ),
       ),
     );

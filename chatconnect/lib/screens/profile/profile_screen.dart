@@ -14,6 +14,7 @@ import 'danger_actions.dart';
 import 'edit_profile_sheet.dart';
 import 'home_widget_setting.dart';
 import 'reminder_setting.dart';
+import 'settings_pages.dart';
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
@@ -173,14 +174,17 @@ class ProfileScreen extends StatelessWidget {
                   _SettingsItem(
                     icon: PhosphorIconsFill.gearSix,
                     label: 'Account Settings',
+                    onTap: showAccountSettings,
                   ),
                   _SettingsItem(
                     icon: PhosphorIconsFill.shield,
                     label: 'Privacy Controls',
+                    onTap: showPrivacyControls,
                   ),
                   _SettingsItem(
                     icon: PhosphorIconsFill.bell,
                     label: 'Notification Preferences',
+                    onTap: showNotificationPreferences,
                   ),
                 ],
               ),
@@ -204,11 +208,13 @@ class ProfileScreen extends StatelessWidget {
                 items: const [
                   _SettingsItem(
                     icon: PhosphorIconsFill.heart,
-                    label: 'Therapy Preferences',
+                    label: 'Counseling Options',
+                    onTap: showCounselingOptions,
                   ),
                   _SettingsItem(
                     icon: PhosphorIconsFill.phoneCall,
                     label: 'Emergency Contact',
+                    onTap: showEmergencyContact,
                   ),
                   _SettingsItem(
                     icon: PhosphorIconsFill.warning,
@@ -225,14 +231,17 @@ class ProfileScreen extends StatelessWidget {
                   _SettingsItem(
                     icon: PhosphorIconsFill.brain,
                     label: 'Kai Chat History',
+                    go: '/chat/session-kai-main',
                   ),
                   _SettingsItem(
                     icon: PhosphorIconsFill.heartbeat,
                     label: 'AI Mood Analysis',
+                    go: '/insights',
                   ),
                   _SettingsItem(
                     icon: PhosphorIconsFill.lightbulb,
                     label: 'AI Recommendations',
+                    go: '/insights?section=recommendations',
                   ),
                 ],
               ),
@@ -243,14 +252,17 @@ class ProfileScreen extends StatelessWidget {
                   _SettingsItem(
                     icon: PhosphorIconsFill.question,
                     label: 'Help & Support',
+                    onTap: showHelpAndSupport,
                   ),
                   _SettingsItem(
                     icon: PhosphorIconsFill.info,
                     label: 'About ChatConnect',
+                    onTap: showAboutChatConnect,
                   ),
                   _SettingsItem(
                     icon: PhosphorIconsFill.lockKey,
                     label: 'AI Privacy Policy',
+                    onTap: showAiPrivacyPolicy,
                   ),
                   _SettingsItem(
                     icon: PhosphorIconsFill.scroll,
@@ -309,14 +321,32 @@ class _SettingsItem {
     required this.label,
     this.danger = false,
     this.route,
+    this.go,
+    this.onTap,
   });
 
   final IconData icon;
   final String label;
   final bool danger;
 
-  /// Pushed on tap; null = not built yet.
+  /// Pushed on top of Profile on tap (a page outside the tabs).
   final String? route;
+
+  /// Switched to on tap (another tab).
+  final String? go;
+
+  /// Opens a settings page.
+  final void Function(BuildContext context)? onTap;
+
+  void open(BuildContext context) {
+    if (onTap != null) {
+      onTap!(context);
+    } else if (go != null) {
+      context.go(go!);
+    } else if (route != null) {
+      context.push(route!);
+    }
+  }
 }
 
 class _SettingsGroup extends StatelessWidget {
@@ -360,9 +390,7 @@ class _SettingsGroup extends StatelessWidget {
                   PhosphorIconsBold.caretRight,
                   color: item.danger ? AppColors.tertiary : AppColors.outline,
                 ),
-                onTap: item.route == null
-                    ? () {}
-                    : () => context.push(item.route!),
+                onTap: () => item.open(context),
               ),
             ),
           ),

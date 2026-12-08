@@ -32,13 +32,23 @@ class WordCloudWord {
 class Achievement {
   const Achievement({
     required this.title,
+    required this.description,
     required this.icon,
-    required this.unlocked,
+    required this.progress,
+    required this.goal,
   });
 
   final String title;
+
+  /// How to earn it, e.g. "Check in 7 days in a row".
+  final String description;
   final IconData icon;
-  final bool unlocked;
+
+  /// How far the student is, capped at [goal].
+  final int progress;
+  final int goal;
+
+  bool get unlocked => progress >= goal;
 }
 
 class WeeklySummary {

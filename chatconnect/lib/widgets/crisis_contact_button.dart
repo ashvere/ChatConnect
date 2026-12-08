@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
+import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../constants/crisis_contacts.dart';
+import '../services/emergency_contact_service.dart';
 import '../theme/app_colors.dart';
 
 /// Shared by [SosOverlay] and [SosScreen] — a full-width tap-to-call button
@@ -57,6 +59,22 @@ class CrisisContactButton extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
         ),
       ),
+    );
+  }
+}
+
+/// The student's own emergency contact (Profile → Emergency Contact) as a
+/// call button under the crisis contacts; nothing if none is saved.
+class MyEmergencyContactButton extends StatelessWidget {
+  const MyEmergencyContactButton({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final mine = context.watch<EmergencyContactService?>()?.contact;
+    if (mine == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: CrisisContactButton(contact: mine),
     );
   }
 }

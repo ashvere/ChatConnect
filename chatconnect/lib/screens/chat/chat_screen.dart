@@ -223,7 +223,7 @@ class _ChatScreenState extends State<ChatScreen> {
         // can come back to Kai afterwards.
         BreathingExercise.show(context);
       case 'OPEN_JOURNAL':
-        context.go('/journal');
+        context.push('/journal');
       case 'BOOK_APPOINTMENT':
         context.go('/appointment');
     }

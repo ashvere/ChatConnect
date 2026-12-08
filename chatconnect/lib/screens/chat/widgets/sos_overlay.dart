@@ -62,6 +62,7 @@ class SosOverlay extends StatelessWidget {
                 padding: const EdgeInsets.only(bottom: 10),
                 child: CrisisContactButton(contact: contact),
               ),
+            const MyEmergencyContactButton(),
             const SizedBox(height: 4),
             SizedBox(
               width: double.infinity,
