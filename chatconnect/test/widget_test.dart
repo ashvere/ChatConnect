@@ -13,6 +13,6 @@ void main() {
     await tester.pumpWidget(const ChatConnectApp());
     await tester.pumpAndSettle();
 
-    expect(find.text('Start Your Wellbeing Journey'), findsOneWidget);
+    expect(find.text('Create an Account'), findsOneWidget);
   });
 }

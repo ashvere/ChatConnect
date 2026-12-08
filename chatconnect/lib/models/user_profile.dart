@@ -27,7 +27,6 @@ class UserProfile {
     required this.course,
     required this.email,
     this.avatarUrl,
-    this.kaiCompanionActive = true,
     this.role = UserRole.student,
     this.gender,
     this.birthday,
@@ -40,7 +39,6 @@ class UserProfile {
   final String course;
   final String email;
   final String? avatarUrl;
-  final bool kaiCompanionActive;
   final UserRole role;
   final Gender? gender;
   final DateTime? birthday;
@@ -69,7 +67,6 @@ class UserProfile {
   /// Copies with changes. Pass [clearGender]/[clearBirthday] to remove
   /// those optional fields (a null argument means "keep").
   UserProfile copyWith({
-    bool? kaiCompanionActive,
     String? fullName,
     String? course,
     Gender? gender,
@@ -85,7 +82,6 @@ class UserProfile {
       course: course ?? this.course,
       email: email,
       avatarUrl: avatarUrl,
-      kaiCompanionActive: kaiCompanionActive ?? this.kaiCompanionActive,
       role: role,
       gender: clearGender ? null : (gender ?? this.gender),
       birthday: clearBirthday ? null : (birthday ?? this.birthday),

@@ -42,8 +42,10 @@ class JournalScreen extends StatelessWidget {
                       padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
                       itemCount: entries.length,
                       separatorBuilder: (_, _) => const SizedBox(height: 16),
-                      itemBuilder: (context, i) =>
-                          _JournalEntryCard(entry: entries[i]),
+                      itemBuilder: (context, i) => _JournalEntryCard(
+                        key: ValueKey(entries[i].id),
+                        entry: entries[i],
+                      ),
                     );
                   },
                 ),
@@ -119,7 +121,7 @@ class _JournalHeader extends StatelessWidget {
 /// they aren't on display to anyone glancing at the phone or to the
 /// student every time they open the journal. The title is covered too.
 class _JournalEntryCard extends StatefulWidget {
-  const _JournalEntryCard({required this.entry});
+  const _JournalEntryCard({super.key, required this.entry});
 
   final JournalEntry entry;
 
@@ -134,6 +136,33 @@ class _JournalEntryCardState extends State<_JournalEntryCard> {
   bool _revealed = false;
 
   JournalEntry get entry => widget.entry;
+
+  Future<void> _delete() async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete this entry?'),
+        content: const Text('This cannot be undone.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (yes != true || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    if (!await context.read<JournalService>().deleteEntry(entry.id)) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text("Couldn't delete the entry. Try again.")),
+      );
+    }
+  }
 
   void _getSupport() => SosOverlay.show(
     context,
@@ -166,6 +195,16 @@ class _JournalEntryCardState extends State<_JournalEntryCard> {
               Text(
                 _formatDate(entry.createdAt),
                 style: textTheme.labelMedium?.copyWith(
+                  color: AppColors.outline,
+                ),
+              ),
+              IconButton(
+                tooltip: 'Delete entry',
+                visualDensity: VisualDensity.compact,
+                onPressed: _delete,
+                icon: const Icon(
+                  PhosphorIconsBold.trash,
+                  size: 16,
                   color: AppColors.outline,
                 ),
               ),
@@ -324,6 +363,8 @@ class _JournalComposerSheetState extends State<_JournalComposerSheet> {
   final _titleController = TextEditingController();
   final _contentController = TextEditingController();
   String? _selectedMood;
+  bool _saving = false;
+  String? _error;
 
   static const _moods = ['😊', '😐', '😔', '😡', '😰'];
 
@@ -334,18 +375,33 @@ class _JournalComposerSheetState extends State<_JournalComposerSheet> {
     super.dispose();
   }
 
-  void _save() {
+  Future<void> _save() async {
     final title = _titleController.text.trim();
     final content = _contentController.text.trim();
-    if (title.isEmpty || content.isEmpty) return;
-    context.read<JournalService>().addEntry(
+    if (title.isEmpty || content.isEmpty || _saving) return;
+    setState(() => _saving = true);
+    final crisis = CrisisKeywordDetector.hasCrisisLanguage('$title\n$content');
+    final saved = await context.read<JournalService>().addEntry(
       title: title,
       content: content,
       moodEmoji: _selectedMood,
     );
-    Navigator.of(
-      context,
-    ).pop(CrisisKeywordDetector.hasCrisisLanguage('$title\n$content'));
+    if (!mounted) return;
+    if (saved) {
+      Navigator.of(context).pop(crisis);
+      return;
+    }
+    // Keep the text so it isn't lost, and still offer help.
+    setState(() {
+      _saving = false;
+      _error = "Couldn't save this entry on your phone. Please try again.";
+    });
+    if (crisis) {
+      await SosOverlay.show(
+        context,
+        onConnectCounselor: () => context.go('/chat/session-counselor-1'),
+      );
+    }
   }
 
   @override
@@ -401,11 +457,15 @@ class _JournalComposerSheetState extends State<_JournalComposerSheet> {
                   ),
               ],
             ),
+            if (_error != null) ...[
+              const SizedBox(height: 12),
+              Text(_error!, style: const TextStyle(color: AppColors.error)),
+            ],
             const SizedBox(height: 20),
             SizedBox(
               width: double.infinity,
               child: ElevatedButton(
-                onPressed: _save,
+                onPressed: _saving ? null : _save,
                 child: const Text('Save entry'),
               ),
             ),

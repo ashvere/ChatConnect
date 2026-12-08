@@ -6,7 +6,7 @@ CHATCONNECT TERMS OF CARE AND PRIVACY NOTICE
 
 ChatConnect is a mental wellbeing app for West Visayas State University (WVSU) students. It gives you Kai, an AI companion you can talk to any time, along with mood check-ins, a journal, wellbeing insights, and a way to reach the WVSU Guidance Office.
 
-By creating an account you confirm that you are a WVSU student and that the details you give (name, school ID and WVSU email) are your own.
+By creating an account you confirm that you are a WVSU student and that the details you give (name, school ID and email) are your own.
 
 
 2. Kai is an AI, not a counselor  [IMPORTANT]
@@ -32,24 +32,36 @@ The SOS button in the app (on the Home screen and in the chat header) shows thes
 
 To help keep you safe, your messages to Kai are checked for words and signs that you may be in crisis. When that happens, Kai stops the normal conversation and shows you crisis contacts.
 
+Messages you write to the Guidance Office and to Peer Facilitators are checked on your phone for crisis words in the same way.
+
 A crisis alert is also sent to the WVSU Guidance Office. It includes your name, school ID and a short excerpt of the message that raised it, so a counselor can reach out to you. You agree to this when you accept these terms.
+
+If you are offline, the alert is kept on your phone and sent when you are connected again. A Peer Facilitator who is worried about your safety can also alert the Guidance Office.
 
 These checks can miss things and can raise false alarms. They do not replace asking for help yourself.
 
 
 5. What we collect
 
-  • Account details: full name, WVSU school ID, WVSU email, and, if you give them, your gender, birthday and course.
+  • Account details: full name, WVSU school ID, email, and, if you give them, your gender, birthday and course.
+  • If you log in with Google, your name, email and profile picture link from your Google account.
   • Mood check-ins and the insights made from them.
   • Messages you send to Kai. They are sent to the Kai service and to Google Gemini to generate a reply.
   • Appointment requests, your messages with the Guidance Office, and crisis alerts.
+  • Requests to talk to a human, and your messages with Peer Facilitators.
+  • Guidance Office records about your care: session notes, how a session turned out, which counselor you are assigned to, and referrals.
+  • A log of which counselor opened your record or chat, and when you and the office last opened your chat.
 
 
 6. Who can see your information
 
 WVSU Guidance Office counselors can see your account details, your appointment requests, your messages to them and any crisis alerts. Counselors sign in to a separate staff app that requires their password and staff school ID.
 
-When a counselor confirms an appointment, a Google Calendar invitation with a Google Meet link is sent to your WVSU email.
+When a counselor confirms an appointment, a Google Calendar invitation with a Google Meet link is sent to your account email.
+
+Counselors write private session notes. Only counselors can read them; they are not shown in the student app.
+
+Peer Facilitators are students approved by the Guidance Office, not counselors. They see your name and the messages you send them. Counselors do not read those chats, but a Peer Facilitator can alert the Guidance Office about your safety.
 
 Your information is not sold or used for advertising.
 
@@ -62,7 +74,7 @@ Counselors cannot see your mood check-ins or your conversations with Kai. The on
 
 Your journal entries stay on your phone and are not sent to the Guidance Office or anyone else.
 
-Other students cannot see any of your information. The database only lets each student read their own records.
+Other students cannot see any of your information, except a Peer Facilitator you choose to message, or your name and introduction if you become one. The database only lets each student read their own records.
 
 
 8. Keeping your account secure
@@ -89,7 +101,9 @@ The notice will tell you what happened, what information was affected, what is b
 
 Your personal information is handled in line with the Data Privacy Act of 2012 (Republic Act No. 10173). You have the right to be informed, to access your data, to correct it, to object to its processing and to ask for it to be deleted.
 
-You can update your name, course, gender and birthday in Profile. For anything else, including deleting your account, contact the WVSU Guidance Office.
+You can update your name, course, gender and birthday in Profile. For anything else, contact the WVSU Guidance Office.
+
+Profile → Clear AI Data erases your conversation with Kai. Profile → Delete Account erases your mood check-ins and the journal on that phone right away, and asks the Guidance Office to delete the rest after checking for open safety concerns and records it must keep.
 
 
 11. Using ChatConnect respectfully

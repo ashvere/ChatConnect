@@ -9,7 +9,7 @@ import '../../services/terms_consent.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/glass_card.dart';
 import '../../widgets/gradient_background.dart';
-import '../../widgets/resend_confirmation_button.dart';
+import '../../widgets/confirm_email_dialog.dart';
 
 /// Create Account screen for new students: name, WVSU school ID, WVSU email,
 /// gender, birthday and password. Counselor accounts are never made here.
@@ -84,35 +84,14 @@ class _SignupScreenState extends State<SignupScreen> {
       if (!mounted) return;
       if (!signedIn) {
         final email = _emailController.text.trim().toLowerCase();
-        await showDialog<void>(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: const Text('Check your email'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'We sent a confirmation link to $email. '
-                  'Open it, then come back and log in.',
-                ),
-                const SizedBox(height: 12),
-                ResendConfirmationButton(email: email, startOnCooldown: true),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: const Text('OK'),
-              ),
-            ],
-          ),
-        );
-        if (mounted) {
-          context.go('/login');
-          // Saved with the account; the next sign-up must agree again.
-          context.read<TermsConsent>().clear();
-        }
+        final terms = context.read<TermsConsent>();
+        final auth = context.read<AuthService>();
+        await ConfirmEmailDialog.show(context, email: email, justSent: true);
+        // Confirmed: the router moves to the dashboard. "Later": log in once
+        // the email is confirmed.
+        if (mounted && !auth.isSignedIn) context.go('/login');
+        // Saved with the account; the next sign-up must agree again.
+        terms.clear();
       } else {
         // Signed in right away: the router moves to the dashboard.
         context.read<TermsConsent>().clear();

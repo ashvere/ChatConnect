@@ -7,6 +7,9 @@ import '../../models/chat_message.dart';
 import '../../models/chat_session.dart';
 import '../../models/crisis_alert.dart';
 import '../../services/crisis_alert_reporter.dart';
+import '../../services/crisis_keyword_detector.dart';
+import '../../services/kai_settings.dart';
+import '../../services/student_support_service.dart';
 import '../../services/chat_repository.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/clay.dart';
@@ -80,8 +83,14 @@ class _ChatScreenState extends State<ChatScreen> {
     });
   }
 
+  /// Paused for a human, or switched off in Profile.
+  bool get _kaiUnavailable =>
+      !_isCounselorSession &&
+      ((context.read<StudentSupportService?>()?.kaiPaused ?? false) ||
+          !(context.read<KaiSettings?>()?.chatOn ?? true));
+
   Future<void> _send(String text) async {
-    if (text.trim().isEmpty) return;
+    if (text.trim().isEmpty || _kaiUnavailable) return;
     _textController.clear();
     setState(() {
       _messages.add(
@@ -97,10 +106,35 @@ class _ChatScreenState extends State<ChatScreen> {
     });
     _scrollToBottom();
 
+    // Checked on the phone first, so help shows right away and the Guidance
+    // Office is told even when Kai's server is slow or down. The server
+    // reports the same message under the same ref; only one alert is kept.
+    final alertRef = newAlertRef();
+    final reporter = context.read<CrisisAlertReporter?>();
+    final localHit = CrisisKeywordDetector.hasCrisisLanguage(text);
+    if (localHit) {
+      reporter?.report(
+        source: CrisisSource.keyword,
+        studentMessage: text,
+        ref: alertRef,
+      );
+      _showSos();
+    }
+
     final reply = await _repo.sendMessage(
       sessionId: widget.sessionId,
       text: text,
+      alertRef: alertRef,
     );
+
+    // Let the Guidance Office know (even if the student left this screen).
+    if (!localHit && (reply.sosTriggered || reply.isCrisisAlert)) {
+      reporter?.report(
+        source: reply.sosTriggered ? CrisisSource.keyword : CrisisSource.ai,
+        studentMessage: text,
+        ref: alertRef,
+      );
+    }
 
     if (!mounted) return;
     setState(() {
@@ -109,25 +143,73 @@ class _ChatScreenState extends State<ChatScreen> {
     });
     _scrollToBottom();
 
-    // Let the Guidance Office know (only when Supabase is configured).
-    if (reply.sosTriggered || reply.isCrisisAlert) {
-      context.read<CrisisAlertReporter?>()?.report(
-        source: reply.sosTriggered ? CrisisSource.keyword : CrisisSource.ai,
-        studentMessage: text,
-      );
-    }
-
-    if (reply.sosTriggered) {
-      SosOverlay.show(
-        context,
-        onConnectCounselor: () {
-          if (!_isCounselorSession) {
-            context.go('/chat/session-counselor-1');
-          }
-        },
-      );
+    if (localHit) {
+      // SOS is already showing.
+    } else if (reply.sosTriggered) {
+      _showSos();
     } else if (reply.action != 'NONE') {
       _handleAction(reply.action);
+    }
+  }
+
+  void _showSos() => SosOverlay.show(
+    context,
+    onConnectCounselor: () {
+      if (!_isCounselorSession) context.go('/chat/session-counselor-1');
+    },
+  );
+
+  /// Pauses Kai and asks the Guidance Office for a person.
+  Future<void> _talkToHuman() async {
+    final support = context.read<StudentSupportService>();
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Talk to a human?'),
+        content: const Text(
+          'Kai will pause and the Guidance Office will be asked to chat with '
+          "you. Counselors reply during office hours, so it may not be right "
+          'away. You can go back to Kai any time.\n\n'
+          'If you are in danger right now, use the SOS button instead.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Not now'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Talk to a human'),
+          ),
+        ],
+      ),
+    );
+    if (yes != true || !mounted) return;
+    try {
+      await support.requestHuman();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            "Couldn't send the request. You can still message the Guidance "
+            'Office, or use SOS.',
+          ),
+        ),
+      );
+      return;
+    }
+    if (mounted) context.go('/chat/session-counselor-1');
+  }
+
+  Future<void> _resumeKai() async {
+    try {
+      await context.read<StudentSupportService>().resumeKai();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Couldn't resume Kai. Try again.")),
+      );
     }
   }
 
@@ -156,6 +238,10 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final support = context.watch<StudentSupportService?>();
+    final paused = !_isCounselorSession && (support?.kaiPaused ?? false);
+    final settings = context.watch<KaiSettings?>();
+    final off = !_isCounselorSession && !(settings?.chatOn ?? true);
     return Scaffold(
       body: GradientBackground(
         child: SafeArea(
@@ -163,15 +249,13 @@ class _ChatScreenState extends State<ChatScreen> {
             children: [
               _ChatHeader(
                 session: _session,
+                paused: paused,
+                off: off,
+                onTalkToHuman: support == null || _isCounselorSession || paused
+                    ? null
+                    : _talkToHuman,
                 onBack: () => context.go('/chat'),
-                onSos: () => SosOverlay.show(
-                  context,
-                  onConnectCounselor: () {
-                    if (!_isCounselorSession) {
-                      context.go('/chat/session-counselor-1');
-                    }
-                  },
-                ),
+                onSos: _showSos,
               ),
               Expanded(
                 child: _loading
@@ -194,7 +278,10 @@ class _ChatScreenState extends State<ChatScreen> {
                           // tappable — older ones would just clutter the
                           // scroll once the conversation has moved on.
                           final isLatest =
-                              index == _messages.length - 1 && !_kaiTyping;
+                              index == _messages.length - 1 &&
+                              !_kaiTyping &&
+                              !paused &&
+                              !off;
                           if (message.isCrisisAlert) {
                             // Show Kai's actual reply *and* the alert card —
                             // flagging a crisis shouldn't erase what Kai said.
@@ -232,11 +319,20 @@ class _ChatScreenState extends State<ChatScreen> {
                         },
                       ),
               ),
-              _ChatInputBar(
-                controller: _textController,
-                quickReplies: _quickReplies,
-                onSend: _send,
-              ),
+              if (paused)
+                _KaiPausedBar(
+                  accepted: support!.handoff!.isAccepted,
+                  onOpenChat: () => context.go('/chat/session-counselor-1'),
+                  onResume: _resumeKai,
+                )
+              else if (off)
+                _KaiOffBar(onTurnOn: () => settings!.setChatOn(true))
+              else
+                _ChatInputBar(
+                  controller: _textController,
+                  quickReplies: _quickReplies,
+                  onSend: _send,
+                ),
             ],
           ),
         ),
@@ -245,13 +341,106 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 }
 
+/// Replaces the input while Kai is paused for a human.
+class _KaiPausedBar extends StatelessWidget {
+  const _KaiPausedBar({
+    required this.accepted,
+    required this.onOpenChat,
+    required this.onResume,
+  });
+
+  final bool accepted;
+  final VoidCallback onOpenChat;
+  final VoidCallback onResume;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+      decoration: BoxDecoration(
+        color: AppColors.verifiedContainer,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        boxShadow: clayShadows(0.5),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            accepted
+                ? 'A counselor is here for you. Kai is paused.'
+                : 'Kai is paused. The Guidance Office has been asked to chat '
+                      'with you.',
+            style: const TextStyle(
+              fontWeight: FontWeight.w700,
+              color: AppColors.verified,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            children: [
+              ElevatedButton(
+                onPressed: onOpenChat,
+                child: const Text('Open Guidance chat'),
+              ),
+              TextButton(
+                onPressed: onResume,
+                child: const Text('Go back to Kai'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Replaces the input while Kai is switched off in Profile.
+class _KaiOffBar extends StatelessWidget {
+  const _KaiOffBar({required this.onTurnOn});
+
+  final VoidCallback onTurnOn;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: double.infinity,
+    padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+    decoration: BoxDecoration(
+      color: AppColors.clayLavender,
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+      boxShadow: clayShadows(0.5),
+    ),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Kai is off. You turned it off in Profile. SOS still works.',
+          style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.ink),
+        ),
+        const SizedBox(height: 12),
+        ElevatedButton(onPressed: onTurnOn, child: const Text('Turn Kai on')),
+      ],
+    ),
+  );
+}
+
 class _ChatHeader extends StatelessWidget {
   const _ChatHeader({
     required this.session,
     required this.onBack,
     required this.onSos,
+    this.paused = false,
+    this.off = false,
+    this.onTalkToHuman,
   });
 
+  final bool paused;
+  final bool off;
+  final VoidCallback? onTalkToHuman;
   final ChatSession? session;
   final VoidCallback onBack;
   final VoidCallback onSos;
@@ -283,7 +472,7 @@ class _ChatHeader extends StatelessWidget {
                   shape: BoxShape.circle,
                   boxShadow: [
                     BoxShadow(
-                      color: AppColors.primaryContainer.withValues(alpha: 0.45),
+                      color: AppColors.kaiHalo,
                       blurRadius: 16,
                       spreadRadius: 2,
                     ),
@@ -291,7 +480,9 @@ class _ChatHeader extends StatelessWidget {
                 ),
                 child: CircleAvatar(
                   radius: 26,
-                  backgroundColor: AppColors.primaryContainer,
+                  backgroundColor: isCounselor
+                      ? AppColors.primaryContainer
+                      : AppColors.kaiHalo,
                   backgroundImage: isCounselor
                       ? null
                       : const AssetImage('assets/pfp.png'),
@@ -310,10 +501,10 @@ class _ChatHeader extends StatelessWidget {
                   child: Container(
                     width: 12,
                     height: 12,
-                    decoration: const BoxDecoration(
-                      color: Colors.green,
+                    decoration: BoxDecoration(
+                      color: paused || off ? AppColors.outline : Colors.green,
                       shape: BoxShape.circle,
-                      border: Border.fromBorderSide(
+                      border: const Border.fromBorderSide(
                         BorderSide(color: Colors.white, width: 2),
                       ),
                     ),
@@ -333,6 +524,10 @@ class _ChatHeader extends StatelessWidget {
                 Text(
                   isCounselor
                       ? 'Usually responds within a few hours'
+                      : paused
+                      ? 'PAUSED'
+                      : off
+                      ? 'OFF'
                       : 'ONLINE · 24/7',
                   style: textTheme.labelMedium?.copyWith(
                     color: AppColors.primary.withValues(alpha: 0.7),
@@ -376,6 +571,16 @@ class _ChatHeader extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 4),
+          if (onTalkToHuman != null)
+            IconButton(
+              onPressed: onTalkToHuman,
+              tooltip: 'Talk to a human',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(
+                PhosphorIconsFill.userSwitch,
+                color: AppColors.verified,
+              ),
+            ),
           IconButton(
             onPressed: onSos,
             tooltip: 'Emergency SOS',

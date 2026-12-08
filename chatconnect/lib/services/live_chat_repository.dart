@@ -17,30 +17,41 @@ import 'chat_repository.dart';
 /// Counselor sessions stay a local stand-in — there's no real counselor
 /// integration yet, and a real counselor isn't watching the chat live the
 /// way Kai is.
-class LiveChatRepository implements ChatRepository {
-  LiveChatRepository({this.includeOfflineCounselor = true});
+class LiveChatRepository extends ChatRepository {
+  LiveChatRepository({this.includeOfflineCounselor = true, this.accessToken});
+
+  /// The student's sign-in token, sent so the backend can raise a crisis
+  /// alert as that student. Null in the offline demo.
+  final String? Function()? accessToken;
 
   /// False when Supabase is on: the real Guidance Office chat replaces the
   /// canned "Ms. Aurine" stand-in in the recent-conversations list.
   final bool includeOfflineCounselor;
 
+  static List<ChatMessage> _kaiGreeting() => [
+    ChatMessage(
+      id: 'm1',
+      sessionId: 'session-kai-main',
+      sender: MessageSender.kai,
+      text:
+          "Hi! I'm Kai, your ChatConnect AI companion. I'm here to listen "
+          'and support you. How are you feeling today?',
+      createdAt: DateTime.now(),
+      quickReplies: const [
+        "I'm feeling anxious",
+        'I need someone to talk to',
+        "I'm okay",
+      ],
+    ),
+  ];
+
+  /// Replaced, not emptied, so a reply still on its way is dropped.
+  @override
+  void clearKaiHistory() =>
+      _messagesBySession['session-kai-main'] = _kaiGreeting();
+
   final _messagesBySession = <String, List<ChatMessage>>{
-    'session-kai-main': [
-      ChatMessage(
-        id: 'm1',
-        sessionId: 'session-kai-main',
-        sender: MessageSender.kai,
-        text:
-            "Hi! I'm Kai, your ChatConnect AI companion. I'm here to listen "
-            'and support you. How are you feeling today?',
-        createdAt: DateTime.now().subtract(const Duration(minutes: 5)),
-        quickReplies: const [
-          "I'm feeling anxious",
-          'I need someone to talk to',
-          "I'm okay",
-        ],
-      ),
-    ],
+    'session-kai-main': _kaiGreeting(),
     'session-counselor-1': [
       ChatMessage(
         id: 'c1',
@@ -110,6 +121,7 @@ class LiveChatRepository implements ChatRepository {
   Future<ChatMessage> sendMessage({
     required String sessionId,
     required String text,
+    String? alertRef,
   }) async {
     final history = _messagesBySession.putIfAbsent(sessionId, () => []);
     history.add(
@@ -141,7 +153,11 @@ class LiveChatRepository implements ChatRepository {
         createdAt: DateTime.now(),
       );
     } else {
-      reply = await _askKai(sessionId: sessionId, history: history);
+      reply = await _askKai(
+        sessionId: sessionId,
+        history: history,
+        alertRef: alertRef,
+      );
     }
 
     history.add(reply);
@@ -151,6 +167,7 @@ class LiveChatRepository implements ChatRepository {
   Future<ChatMessage> _askKai({
     required String sessionId,
     required List<ChatMessage> history,
+    String? alertRef,
   }) async {
     final priorTurns = history
         .take(
@@ -172,11 +189,16 @@ class LiveChatRepository implements ChatRepository {
       final response = await http
           .post(
             Uri.parse('$_baseUrl/kai-chat'),
-            headers: {'Content-Type': 'application/json'},
+            headers: {
+              'Content-Type': 'application/json',
+              if (accessToken?.call() case final token?)
+                'Authorization': 'Bearer $token',
+            },
             body: jsonEncode({
               'session_id': sessionId,
               'message': history.last.text,
               'history': priorTurns,
+              'alert_ref': ?alertRef,
             }),
           )
           .timeout(const Duration(seconds: 30));

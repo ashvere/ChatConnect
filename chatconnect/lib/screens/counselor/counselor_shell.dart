@@ -25,11 +25,11 @@ class CounselorShell extends StatelessWidget {
   Widget build(BuildContext context) {
     final location = GoRouterState.of(context).matchedLocation;
     bool on(String path) => location.startsWith(path);
+    final office = context.watch<OfficeService>();
     final service = context.watch<CounselorService>();
     final me = context.watch<AuthService>().currentUser;
     final wide = MediaQuery.sizeOf(context).width >= 900;
 
-    final office = context.watch<OfficeService>();
     return AlertWatcher(
       onOpen: () => context.go('/counselor'),
       child: Scaffold(
@@ -65,7 +65,9 @@ class CounselorShell extends StatelessWidget {
                                   _NavItem(
                                     icon: PhosphorIconsFill.tray,
                                     label: 'Inbox',
-                                    badge: service.inboxBadge,
+                                    badge:
+                                        service.inboxBadge +
+                                        office.openHandoffCount,
                                     urgent: service.newAlertCount > 0,
                                     selected: location == '/counselor',
                                     wide: wide,

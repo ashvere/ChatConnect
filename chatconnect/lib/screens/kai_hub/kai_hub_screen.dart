@@ -170,7 +170,7 @@ class KaiHubScreen extends StatelessWidget {
                 icon: PhosphorIconsFill.firstAidKit,
                 label: 'Crisis support',
                 highlight: true,
-                onTap: () {},
+                onTap: () => context.push('/sos'),
               ),
               const SizedBox(height: 24),
               Text(

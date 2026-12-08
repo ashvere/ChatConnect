@@ -22,7 +22,8 @@ class PresenceCard extends StatelessWidget {
       title: 'My status',
       text:
           'Other counselors see this. Do not disturb and Offline silence '
-          'alerts flagged by Kai, but crisis-keyword alerts always sound. '
+          'alerts flagged by Kai and requests for a human, but crisis-keyword '
+          'and Peer Facilitator alerts always sound. '
           'Offline also stops automatic assignment to you.',
       children: [
         Wrap(

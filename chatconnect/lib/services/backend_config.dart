@@ -16,4 +16,13 @@ class BackendConfig {
   /// demo Meet links. See docs/GOOGLE_MEET_SETUP.md.
   static String get googleWebClientId =>
       dotenv.env['GOOGLE_WEB_CLIENT_ID']?.trim() ?? '';
+
+  /// OAuth web client ID for student Google login. Empty = button hidden.
+  /// See docs/GOOGLE_LOGIN_SETUP.md.
+  static String get googleLoginClientId =>
+      dotenv.env['GOOGLE_LOGIN_CLIENT_ID']?.trim() ?? '';
+
+  /// OAuth iOS client ID, needed for Google login on iPhone only.
+  static String get googleIosClientId =>
+      dotenv.env['GOOGLE_IOS_CLIENT_ID']?.trim() ?? '';
 }

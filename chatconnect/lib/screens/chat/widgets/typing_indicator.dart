@@ -40,7 +40,9 @@ class _TypingIndicatorState extends State<TypingIndicator>
       children: [
         CircleAvatar(
           radius: 12,
-          backgroundColor: AppColors.primaryContainer,
+          backgroundColor: widget.isCounselor
+              ? AppColors.primaryContainer
+              : AppColors.kaiHalo,
           backgroundImage: widget.isCounselor
               ? null
               : const AssetImage('assets/pfp.png'),

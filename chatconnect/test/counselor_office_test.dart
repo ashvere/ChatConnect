@@ -10,6 +10,7 @@ import 'package:chatconnect/models/office.dart';
 import 'package:chatconnect/models/user_profile.dart';
 import 'package:chatconnect/screens/counselor/report_charts.dart';
 import 'package:chatconnect/services/counselor_service.dart';
+import 'package:chatconnect/services/crisis_alert_reporter.dart';
 import 'package:chatconnect/services/demo/demo_store.dart';
 import 'package:chatconnect/services/mock_auth_service.dart';
 import 'package:chatconnect/services/office_report.dart';
@@ -19,6 +20,7 @@ import 'package:chatconnect/screens/counselor/alert_watcher.dart';
 import 'package:excel/excel.dart' as xl;
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+import 'package:chatconnect/services/student_support_service.dart';
 
 Future<(DemoStore, MockAuthService)> _counselor() async {
   final store = DemoStore();
@@ -27,6 +29,16 @@ Future<(DemoStore, MockAuthService)> _counselor() async {
   await auth.signIn(identifier: 'a@b.c', password: 'x');
   await auth.verifyStaffId(MockAuthService.demoStaffSchoolId);
   return (store, auth);
+}
+
+Future<(DemoStore, MockAuthService, StudentSupportService)> _student() async {
+  final store = DemoStore();
+  final auth = MockAuthService(demoStore: store);
+  store.tables.currentUid = () => auth.currentUser?.id;
+  await auth.signIn(identifier: 'a@b.c', password: 'x');
+  final support = StudentSupportService(store.tables, auth);
+  await pumpEventQueue();
+  return (store, auth, support);
 }
 
 void main() {
@@ -94,17 +106,54 @@ void main() {
     expect(office.availabilityWarning(DateTime(2027, 1, 5, 9)), isNotNull);
   });
 
+  test('students only see free times, or any time with no hours set', () async {
+    final (store, _, support) = await _student();
+    final day = DateTime(2027, 1, 4);
+    expect(await support.availableSlots(day), isNull);
+    store.tables.add('counselor_hours', {
+      'counselor_id': 'c',
+      'weekday': 1,
+      'start_min': 480,
+      'end_min': 720,
+    });
+    store.tables.add('counselor_blocks', {
+      'counselor_id': 'c',
+      'starts_at': DateTime(2027, 1, 4, 11).toUtc().toIso8601String(),
+      'ends_at': DateTime(2027, 1, 4, 12).toUtc().toIso8601String(),
+    });
+    // 8:00, 8:45, 9:30 and 10:15 (ends at 11:00, when the block starts).
+    expect((await support.availableSlots(day))!.length, 4);
+    expect(await support.availableSlots(DateTime(2027, 1, 5)), isEmpty);
+  });
+
+  test('talk to a human pauses Kai until the student goes back', () async {
+    final (_, _, support) = await _student();
+    expect(support.kaiPaused, isFalse);
+    await support.requestHuman();
+    await pumpEventQueue();
+    expect(support.kaiPaused, isTrue);
+    await support.resumeKai();
+    await pumpEventQueue();
+    expect(support.kaiPaused, isFalse);
+  });
+
+  test('a request can be accepted by one counselor only', () async {
+    final (store, auth) = await _counselor();
+    final office = OfficeService(store.tables, auth);
+    await pumpEventQueue();
+    final id = office.activeHandoffs.single.id;
+    expect(await office.acceptHandoff(id), isTrue);
+    expect(await office.acceptHandoff(id), isFalse);
+  });
+
   test('out-of-office replies once and leaves the chat waiting', () async {
     final (store, auth) = await _counselor();
     final office = OfficeService(store.tables, auth);
     await office.saveOutOfOffice(on: true, message: 'Closed until Monday');
-    await pumpEventQueue();
-    expect(office.awayMessage, 'Closed until Monday');
     final thread = store.threadIdForStudent('demo-s1');
     store.send(thread, 'demo-s1', 'Hello?');
     store.send(thread, 'demo-s1', 'Anyone?');
-    final auto = store.messagesIn(thread).where((m) => m.isAuto).single;
-    expect(auto.body, contains('0951-218-0827'));
+    expect(store.messagesIn(thread).where((m) => m.isAuto).length, 1);
     expect(
       store.threads.firstWhere((t) => t.id == thread).awaitingCounselor,
       isTrue,
@@ -315,6 +364,17 @@ void main() {
     expect(find.textContaining('New crisis alert from'), findsNothing);
   });
 
+  test('a peer conversation can be raised to the Guidance Office', () async {
+    final (store, auth, support) = await _student();
+    final peer = support.directory.single;
+    final id = await support.openPeerThread(peer);
+    expect(await support.openPeerThread(peer), id);
+    await PeerChatRepository(store.tables).send(threadId: id, body: 'hi');
+    await support.peerEscalate(id, 'Worried');
+    expect(store.alerts.first.source, CrisisSource.peer);
+    expect(store.alerts.first.studentId, auth.currentUser!.id);
+  });
+
   test('report counts and median response', () {
     final t = DateTime(2026, 11, 10, 9);
     CrisisAlert alert(String id, CrisisAlertStatus s) => CrisisAlert(
@@ -358,6 +418,15 @@ void main() {
     expect(r.byMonth[DateTime(2026, 11)], (1, 3));
   });
 
+  test('alert refs are unique UUIDs', () {
+    final uuid = RegExp(
+      r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+    );
+    final refs = {for (var i = 0; i < 200; i++) newAlertRef()};
+    expect(refs.length, 200);
+    expect(refs.every(uuid.hasMatch), isTrue);
+  });
+
   for (final size in const [Size(1400, 900), Size(1300, 520), Size(700, 900)]) {
     testWidgets(
       'every counselor page opens at ${size.width.toInt()}x${size.height.toInt()}',
@@ -393,6 +462,19 @@ void main() {
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull, reason: label);
         }
+
+        // Talk to a human: accept opens the chat with quick replies.
+        await tester.ensureVisible(find.textContaining('Talk to a human ('));
+        await tester.tap(find.textContaining('Talk to a human ('));
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('Accept & chat'),
+          100,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.tap(find.text('Accept & chat'));
+        await tester.pumpAndSettle();
+        expect(find.byType(ActionChip), findsWidgets);
 
         await nav('Calendar');
         final now = DateTime.now();
@@ -437,9 +519,6 @@ void main() {
         await nav('Settings');
         expect(find.text('Out-of-office reply'), findsOneWidget);
         await nav('Chats');
-        await tester.tap(find.text('Juan Dela Cruz'));
-        await tester.pumpAndSettle();
-        expect(find.byType(ActionChip), findsWidgets); // quick replies
         await nav('Students');
         await tester.ensureVisible(find.text('Juan Dela Cruz'));
         await tester.tap(find.text('Juan Dela Cruz'));

@@ -187,35 +187,35 @@ class DashboardScreen extends StatelessWidget {
                         style: textTheme.headlineSmall,
                       ),
                       const SizedBox(height: 16),
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        clipBehavior: Clip.none,
-                        child: Row(
+                      // All moods fit inside the card: buttons shrink on
+                      // narrow phones instead of spilling past its edge.
+                      LayoutBuilder(
+                        builder: (context, box) => Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             for (final m in moodOptions)
-                              Padding(
-                                padding: const EdgeInsets.only(right: 12),
-                                child: _MoodButton(
-                                  emoji: m.emoji,
-                                  label: m.label,
-                                  color: m.color,
-                                  selected: moodLabel == m.label,
-                                  onTap: () {
-                                    // A light tap for upbeat moods, a softer
-                                    // click for low ones.
-                                    if (m.label == 'Happy' ||
-                                        m.label == 'Okay') {
-                                      HapticFeedback.lightImpact();
-                                    } else {
-                                      HapticFeedback.selectionClick();
-                                    }
-                                    mood.logMood(m.emoji, m.label);
-                                    HomeWidgetService.pushLatestMood(m.label);
-                                    _mascotKey.currentState?.reactToMood(
-                                      m.label,
-                                    );
-                                  },
-                                ),
+                              _MoodButton(
+                                size:
+                                    ((box.maxWidth -
+                                                8 * (moodOptions.length - 1)) /
+                                            moodOptions.length)
+                                        .clamp(40.0, 56.0),
+                                emoji: m.emoji,
+                                label: m.label,
+                                color: m.color,
+                                selected: moodLabel == m.label,
+                                onTap: () {
+                                  // A light tap for upbeat moods, a softer
+                                  // click for low ones.
+                                  if (m.label == 'Happy' || m.label == 'Okay') {
+                                    HapticFeedback.lightImpact();
+                                  } else {
+                                    HapticFeedback.selectionClick();
+                                  }
+                                  mood.logMood(m.emoji, m.label);
+                                  HomeWidgetService.pushLatestMood(m.label);
+                                  _mascotKey.currentState?.reactToMood(m.label);
+                                },
                               ),
                           ],
                         ),
@@ -489,12 +489,16 @@ class _MoodButton extends StatelessWidget {
     required this.color,
     required this.onTap,
     this.selected = false,
+    this.size = 56,
   });
 
   final String emoji;
   final String label;
   final Color color;
   final VoidCallback onTap;
+
+  /// Width and height of the button; the emoji scales with it.
+  final double size;
 
   /// The mood logged most recently — shown pressed into the card.
   final bool selected;
@@ -505,17 +509,20 @@ class _MoodButton extends StatelessWidget {
       message: label,
       child: GestureDetector(
         onTap: onTap,
-        child: Clay(
-          borderRadius: 22,
-          depth: 0.7,
-          inset: selected,
-          color: color,
-          padding: const EdgeInsets.all(12),
-          child: AnimatedScale(
-            duration: const Duration(milliseconds: 220),
-            curve: Curves.easeOutBack,
-            scale: selected ? 0.9 : 1,
-            child: AppleEmoji(emoji, size: 32),
+        child: SizedBox.square(
+          dimension: size,
+          child: Clay(
+            borderRadius: size * 0.4,
+            depth: 0.7,
+            inset: selected,
+            color: color,
+            padding: EdgeInsets.all(size * 0.2),
+            child: AnimatedScale(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutBack,
+              scale: selected ? 0.9 : 1,
+              child: Center(child: AppleEmoji(emoji, size: size * 0.57)),
+            ),
           ),
         ),
       ),

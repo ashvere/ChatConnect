@@ -88,6 +88,49 @@ class MockAuthService extends AuthService {
   }
 
   @override
+  bool get googleLoginAvailable => appRole == UserRole.student;
+
+  /// Demo: a new Google student who hasn't given their school ID yet.
+  @override
+  Future<bool> signInWithGoogle() async {
+    await Future.delayed(const Duration(milliseconds: 300));
+    _setStudent(
+      UserProfile(
+        id: 'mock-google-user',
+        fullName: 'Google User',
+        studentId: '',
+        course: '',
+        email: 'google.user@gmail.com',
+        termsVersion: _termsVersion,
+      ),
+    );
+    return true;
+  }
+
+  @override
+  Future<void> completeProfile({
+    required String fullName,
+    required String studentId,
+    required Gender gender,
+    required DateTime birthday,
+  }) async {
+    final user = _currentUser;
+    if (user == null) throw Exception('Please log in again.');
+    _setStudent(
+      UserProfile(
+        id: user.id,
+        fullName: fullName.trim(),
+        studentId: studentId.trim().toUpperCase(),
+        course: user.course,
+        email: user.email,
+        gender: gender,
+        birthday: birthday,
+        termsVersion: user.termsVersion,
+      ),
+    );
+  }
+
+  @override
   Future<void> acceptTerms(String version) async {
     final user = _currentUser;
     if (user == null) throw Exception('Please log in again.');
@@ -100,6 +143,15 @@ class MockAuthService extends AuthService {
   @override
   Future<void> resendConfirmation(String email) async {
     // Demo mode never asks for email confirmation; nothing to send.
+    await Future.delayed(const Duration(milliseconds: 300));
+  }
+
+  @override
+  Future<void> confirmEmail({
+    required String email,
+    required String code,
+  }) async {
+    // Demo mode never asks for email confirmation.
     await Future.delayed(const Duration(milliseconds: 300));
   }
 
@@ -146,10 +198,18 @@ class MockAuthService extends AuthService {
   }
 
   @override
-  void toggleKaiCompanion(bool active) {
-    if (_currentUser == null) return;
-    _currentUser = _currentUser!.copyWith(kaiCompanionActive: active);
-    notifyListeners();
+  Future<void> sendPasswordReset(String email) async {
+    // Demo mode: no email is sent.
+    await Future.delayed(const Duration(milliseconds: 300));
+  }
+
+  @override
+  Future<void> resetPassword({
+    required String email,
+    required String code,
+    required String newPassword,
+  }) async {
+    await Future.delayed(const Duration(milliseconds: 300));
   }
 
   @override

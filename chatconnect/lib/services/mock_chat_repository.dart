@@ -4,7 +4,7 @@ import '../models/chat_message.dart';
 import '../models/chat_session.dart';
 import 'chat_repository.dart';
 
-class MockChatRepository implements ChatRepository {
+class MockChatRepository extends ChatRepository {
   final Map<String, List<ChatMessage>> _messagesBySession = {
     'session-kai-main': [
       ChatMessage(
@@ -295,6 +295,7 @@ class MockChatRepository implements ChatRepository {
   Future<ChatMessage> sendMessage({
     required String sessionId,
     required String text,
+    String? alertRef,
   }) async {
     final history = _messagesBySession.putIfAbsent(sessionId, () => []);
     history.add(

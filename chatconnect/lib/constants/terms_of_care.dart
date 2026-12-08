@@ -26,8 +26,8 @@ class TermsSection {
 class TermsOfCare {
   TermsOfCare._();
 
-  static const version = '2026-11-27';
-  static const effectiveDate = 'November 27, 2026';
+  static const version = '2026-12-01';
+  static const effectiveDate = 'December 1, 2026';
 
   static final sections = <TermsSection>[
     const TermsSection(
@@ -39,7 +39,7 @@ class TermsOfCare {
             'wellbeing insights, and a way to reach the WVSU Guidance '
             'Office.',
         'By creating an account you confirm that you are a WVSU student '
-            'and that the details you give (name, school ID and WVSU email) '
+            'and that the details you give (name, school ID and email) '
             'are your own.',
       ],
     ),
@@ -78,10 +78,15 @@ class TermsOfCare {
         'To help keep you safe, your messages to Kai are checked for words '
             'and signs that you may be in crisis. When that happens, Kai '
             'stops the normal conversation and shows you crisis contacts.',
+        'Messages you write to the Guidance Office and to Peer Facilitators '
+            'are checked on your phone for crisis words in the same way.',
         'A crisis alert is also sent to the WVSU Guidance Office. It '
             'includes your name, school ID and a short excerpt of the '
             'message that raised it, so a counselor can reach out to you. '
             'You agree to this when you accept these terms.',
+        'If you are offline, the alert is kept on your phone and sent when '
+            'you are connected again. A Peer Facilitator who is worried about '
+            'your safety can also alert the Guidance Office.',
         'These checks can miss things and can raise false alarms. They do '
             'not replace asking for help yourself.',
       ],
@@ -89,13 +94,22 @@ class TermsOfCare {
     const TermsSection(
       title: '5. What we collect',
       paragraphs: [
-        '• Account details: full name, WVSU school ID, WVSU email, and, if '
+        '• Account details: full name, WVSU school ID, email, and, if '
             'you give them, your gender, birthday and course.',
+        '• If you log in with Google, your name, email and profile picture '
+            'link from your Google account.',
         '• Mood check-ins and the insights made from them.',
         '• Messages you send to Kai. They are sent to the Kai service and '
             'to Google Gemini to generate a reply.',
         '• Appointment requests, your messages with the Guidance Office, '
             'and crisis alerts.',
+        '• Requests to talk to a human, and your messages with Peer '
+            'Facilitators.',
+        '• Guidance Office records about your care: session notes, how a '
+            'session turned out, which counselor you are assigned to, and '
+            'referrals.',
+        '• A log of which counselor opened your record or chat, and when '
+            'you and the office last opened your chat.',
       ],
     ),
     const TermsSection(
@@ -106,7 +120,13 @@ class TermsOfCare {
             'crisis alerts. Counselors sign in to a separate staff app that '
             'requires their password and staff school ID.',
         'When a counselor confirms an appointment, a Google Calendar '
-            'invitation with a Google Meet link is sent to your WVSU email.',
+            'invitation with a Google Meet link is sent to your account email.',
+        'Counselors write private session notes. Only counselors can read '
+            'them; they are not shown in the student app.',
+        'Peer Facilitators are students approved by the Guidance Office, not '
+            'counselors. They see your name and the messages you send them. '
+            'Counselors do not read those chats, but a Peer Facilitator can '
+            'alert the Guidance Office about your safety.',
         'Your information is not sold or used for advertising.',
       ],
     ),
@@ -123,8 +143,10 @@ class TermsOfCare {
             'short excerpt included in a crisis alert (see section 4).',
         'Your journal entries stay on your phone and are not sent to the '
             'Guidance Office or anyone else.',
-        'Other students cannot see any of your information. The database '
-            'only lets each student read their own records.',
+        'Other students cannot see any of your information, except a Peer '
+            'Facilitator you choose to message, or your name and '
+            'introduction if you become one. The database only lets each '
+            'student read their own records.',
       ],
     ),
     const TermsSection(
@@ -165,8 +187,12 @@ class TermsOfCare {
             'right to be informed, to access your data, to correct it, to '
             'object to its processing and to ask for it to be deleted.',
         'You can update your name, course, gender and birthday in Profile. '
-            'For anything else, including deleting your account, contact '
-            'the WVSU Guidance Office.',
+            'For anything else, contact the WVSU Guidance Office.',
+        'Profile → Clear AI Data erases your conversation with Kai. Profile → '
+            'Delete Account erases your mood check-ins and the journal on '
+            'that phone right away, and asks the Guidance Office to delete '
+            'the rest after checking for open safety concerns and records it '
+            'must keep.',
       ],
     ),
     const TermsSection(

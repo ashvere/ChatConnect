@@ -27,7 +27,9 @@ class SosScreen extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 IconButton(
-                  onPressed: () => context.go('/dashboard'),
+                  onPressed: () => context.canPop()
+                      ? context.pop()
+                      : context.go('/dashboard'),
                   icon: const Icon(
                     PhosphorIconsBold.arrowLeft,
                     color: AppColors.primary,
@@ -89,7 +91,9 @@ class SosScreen extends StatelessWidget {
                             ),
                           ),
                           TextButton(
-                            onPressed: () => context.go('/dashboard'),
+                            onPressed: () => context.canPop()
+                                ? context.pop()
+                                : context.go('/dashboard'),
                             child: const Text(
                               "I'm safe for now, take me to the app",
                               style: TextStyle(

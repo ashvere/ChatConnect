@@ -1,14 +1,21 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:provider/provider.dart';
 
+import '../../constants/crisis_contacts.dart';
 import '../../models/counselor_thread.dart';
+import '../../models/crisis_alert.dart';
 import '../../services/counselor_chat_repository.dart';
+import '../../services/crisis_alert_reporter.dart';
+import '../../services/crisis_keyword_detector.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/clay.dart';
 import '../../widgets/gradient_background.dart';
 import '../../widgets/readable_width.dart';
+import 'widgets/sos_overlay.dart';
 
 /// Live chat between a student and the Guidance Office, used on both sides.
 /// Pass [threadId] when it's known (counselor opening a thread), or
@@ -23,7 +30,12 @@ class ThreadChatScreen extends StatefulWidget {
     required this.onBack,
     this.viewerIsCounselor = false,
     this.headerAction,
+    this.repository,
+    this.checkCrisis = false,
+    this.onConnectCounselor,
     this.quickReplies = const [],
+    this.notice,
+    this.emptyText,
   }) : assert(threadId != null || studentId != null);
 
   final String? threadId;
@@ -34,8 +46,22 @@ class ThreadChatScreen extends StatefulWidget {
   final bool viewerIsCounselor;
   final Widget? headerAction;
 
+  /// Defaults to the Guidance Office chat.
+  final CounselorChatRepository? repository;
+
+  /// Student side: check what they write for crisis language, like Kai chat
+  /// does. Nobody may be reading the chat at that moment.
+  final bool checkCrisis;
+
+  /// What "Connect counselor" on the SOS screen does (null = just closes).
+  final VoidCallback? onConnectCounselor;
+
   /// Counselor side: ready-made messages to start from.
   final List<String> quickReplies;
+
+  /// Shown above the messages.
+  final Widget? notice;
+  final String? emptyText;
 
   @override
   State<ThreadChatScreen> createState() => _ThreadChatScreenState();
@@ -47,13 +73,16 @@ class _ThreadChatScreenState extends State<ThreadChatScreen> {
   late final CounselorChatRepository _repo;
   String? _threadId;
   Stream<List<ThreadMessage>>? _stream;
+  StreamSubscription<CounselorThread?>? _threadSub;
+  CounselorThread? _thread;
+  String? _lastReadId;
   String? _error;
   bool _sending = false;
 
   @override
   void initState() {
     super.initState();
-    _repo = context.read<CounselorChatRepository>();
+    _repo = widget.repository ?? context.read<CounselorChatRepository>();
     _open();
   }
 
@@ -67,6 +96,10 @@ class _ThreadChatScreenState extends State<ThreadChatScreen> {
         _stream = _repo.messages(id);
         _error = null;
       });
+      _threadSub?.cancel();
+      _threadSub = _repo.watchThread(id)?.listen((t) {
+        if (mounted) setState(() => _thread = t);
+      }, onError: (Object e) => debugPrint('Read receipts unavailable: $e'));
     } catch (e) {
       if (!mounted) return;
       setState(
@@ -79,6 +112,17 @@ class _ThreadChatScreenState extends State<ThreadChatScreen> {
     final body = _text.text.trim();
     final threadId = _threadId;
     if (body.isEmpty || threadId == null || _sending) return;
+    // Before sending, so it works even if the message can't be sent.
+    if (widget.checkCrisis && CrisisKeywordDetector.hasCrisisLanguage(body)) {
+      context.read<CrisisAlertReporter?>()?.report(
+        source: CrisisSource.keyword,
+        studentMessage: body,
+      );
+      SosOverlay.show(
+        context,
+        onConnectCounselor: widget.onConnectCounselor ?? () {},
+      );
+    }
     setState(() => _sending = true);
     try {
       await _repo.send(threadId: threadId, body: body);
@@ -99,6 +143,20 @@ class _ThreadChatScreenState extends State<ThreadChatScreen> {
     _text.selection = TextSelection.collapsed(offset: _text.text.length);
   }
 
+  /// Marks the thread read when the other side's newest message shows.
+  void _noteRead(List<ThreadMessage> messages) {
+    final threadId = _threadId;
+    final newest = messages.last;
+    if (threadId == null || newest.id == _lastReadId) return;
+    _lastReadId = newest.id;
+    if (newest.senderId == _repo.currentUserId) return;
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _repo.markRead(threadId).catchError((Object e) {
+        debugPrint('Could not mark the chat as read: $e');
+      }),
+    );
+  }
+
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_scroll.hasClients) return;
@@ -112,6 +170,7 @@ class _ThreadChatScreenState extends State<ThreadChatScreen> {
 
   @override
   void dispose() {
+    _threadSub?.cancel();
     _text.dispose();
     _scroll.dispose();
     super.dispose();
@@ -133,6 +192,7 @@ class _ThreadChatScreenState extends State<ThreadChatScreen> {
                   viewerIsCounselor: widget.viewerIsCounselor,
                   action: widget.headerAction,
                 ),
+                ?widget.notice,
                 Expanded(
                   child: _error != null
                       ? _Centered(
@@ -164,7 +224,9 @@ class _ThreadChatScreenState extends State<ThreadChatScreen> {
                             final messages = snap.data!;
                             if (messages.isEmpty) {
                               return _Centered(
-                                text: widget.viewerIsCounselor
+                                text: widget.emptyText != null
+                                    ? widget.emptyText!
+                                    : widget.viewerIsCounselor
                                     ? 'No messages yet. Say hello to start '
                                           'the conversation.'
                                     : 'Send a message to the Guidance Office. '
@@ -174,14 +236,25 @@ class _ThreadChatScreenState extends State<ThreadChatScreen> {
                               );
                             }
                             _scrollToBottom();
+                            _noteRead(messages);
                             return ListView.builder(
                               controller: _scroll,
                               padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-                              itemCount: messages.length,
-                              itemBuilder: (context, i) => _Bubble(
-                                message: messages[i],
-                                mine: messages[i].senderId == me,
-                              ),
+                              itemCount: messages.length + 1,
+                              itemBuilder: (context, i) => i == messages.length
+                                  ? _SeenLabel(
+                                      thread: _thread,
+                                      last: messages.last,
+                                      mine: messages.last.senderId == me,
+                                      viewerIsCounselor:
+                                          widget.viewerIsCounselor,
+                                    )
+                                  : _Bubble(
+                                      message: messages[i],
+                                      mine:
+                                          messages[i].senderId == me &&
+                                          !messages[i].isAuto,
+                                    ),
                             );
                           },
                         ),
@@ -220,6 +293,44 @@ class _ThreadChatScreenState extends State<ThreadChatScreen> {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// "Seen" under my latest message once the other side has opened the chat.
+class _SeenLabel extends StatelessWidget {
+  const _SeenLabel({
+    required this.thread,
+    required this.last,
+    required this.mine,
+    required this.viewerIsCounselor,
+  });
+
+  final CounselorThread? thread;
+  final ThreadMessage last;
+  final bool mine;
+  final bool viewerIsCounselor;
+
+  @override
+  Widget build(BuildContext context) {
+    final readAt = viewerIsCounselor
+        ? thread?.studentReadAt
+        : thread?.counselorReadAt;
+    if (!mine ||
+        last.isAuto ||
+        readAt == null ||
+        readAt.isBefore(last.createdAt)) {
+      return const SizedBox.shrink();
+    }
+    return const Align(
+      alignment: Alignment.centerRight,
+      child: Padding(
+        padding: EdgeInsets.only(bottom: 8),
+        child: Text(
+          'Seen',
+          style: TextStyle(fontSize: 11, color: AppColors.outline),
         ),
       ),
     );
@@ -335,7 +446,15 @@ class _Bubble extends StatelessWidget {
                 ),
               ),
               child: Text(
-                message.body,
+                // Crisis contacts always go with an automatic reply (newer
+                // replies already carry them in their text).
+                message.isAuto &&
+                        message.body.contains('If you need help right now:')
+                    ? 'Automatic reply\n${message.body}'
+                    : message.isAuto
+                    ? 'Automatic reply\n${message.body}\n\nIf you need help '
+                          'right now:\n${CrisisContacts.all.where((c) => c.phone != null).map((c) => '• ${c.label}: ${c.phone}').join('\n')}'
+                    : message.body,
                 style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w500,

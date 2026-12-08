@@ -62,7 +62,7 @@ class ChatBubble extends StatelessWidget {
                   shape: BoxShape.circle,
                   boxShadow: [
                     BoxShadow(
-                      color: AppColors.primaryContainer.withValues(alpha: 0.4),
+                      color: AppColors.kaiHalo,
                       blurRadius: 10,
                       spreadRadius: 1,
                     ),
@@ -70,7 +70,9 @@ class ChatBubble extends StatelessWidget {
                 ),
                 child: CircleAvatar(
                   radius: 16,
-                  backgroundColor: AppColors.primaryContainer,
+                  backgroundColor: message.sender == MessageSender.kai
+                      ? AppColors.kaiHalo
+                      : AppColors.primaryContainer,
                   backgroundImage: message.sender == MessageSender.kai
                       ? const AssetImage('assets/pfp.png')
                       : null,

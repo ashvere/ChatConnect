@@ -6,6 +6,7 @@ class CounselorThread {
     required this.lastMessageAt,
     this.lastMessagePreview,
     this.lastSenderId,
+    this.studentReadAt,
     this.counselorReadAt,
   });
 
@@ -15,7 +16,8 @@ class CounselorThread {
   final String? lastMessagePreview;
   final String? lastSenderId;
 
-  /// When a counselor last had this chat open.
+  /// When each side last opened the chat (for "Seen").
+  final DateTime? studentReadAt;
   final DateTime? counselorReadAt;
 
   /// True when the student sent the latest message (a counselor owes a reply).
@@ -34,12 +36,14 @@ class CounselorThread {
       lastMessageAt: DateTime.parse(row['last_message_at'] as String).toLocal(),
       lastMessagePreview: row['last_message_preview'] as String?,
       lastSenderId: row['last_sender_id'] as String?,
-      counselorReadAt: row['counselor_read_at'] == null
-          ? null
-          : DateTime.parse(row['counselor_read_at'] as String).toLocal(),
+      studentReadAt: _date(row['student_read_at']),
+      counselorReadAt: _date(row['counselor_read_at']),
     );
   }
 }
+
+DateTime? _date(Object? v) =>
+    v == null ? null : DateTime.parse(v as String).toLocal();
 
 class ThreadMessage {
   const ThreadMessage({

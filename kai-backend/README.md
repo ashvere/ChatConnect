@@ -27,6 +27,11 @@ GEMINI_API_KEY=your-key-here
 Optional: set `GEMINI_MODEL` to use a different model (default
 `gemini-3.8-flash`; `gemini-3.5-flash-lite` is cheaper).
 
+Optional: set `SUPABASE_URL` and `SUPABASE_ANON_KEY` (the same public values as
+`chatconnect/.env`, never the service_role key) so this server also raises the
+crisis alert when the keyword filter triggers. It uses the student's own sign-in
+token, and the app and server share an `alert_ref`, so only one alert is kept.
+
 > **Student privacy:** on Google's free (unpaid) Gemini API tier, submitted
 > content may be used to improve Google products and read by human reviewers,
 > and Google advises against sending personal information. For a pilot with real

@@ -69,6 +69,9 @@ class AppColors {
   // Pastel tiles, each with a deeper "ink" for icons/text placed on it.
   static const clayLavender = Color(0xFFEDE4FB);
   static const clayLavenderInk = Color(0xFF6A4BA0);
+
+  /// Light purple halo around Kai's avatar in a conversation.
+  static const kaiHalo = Color(0xFFD9C6F5);
   static const clayPeach = Color(0xFFFFE6DA);
   static const clayPeachInk = Color(0xFFC0623F);
   static const clayMint = Color(0xFFDDF3E8);

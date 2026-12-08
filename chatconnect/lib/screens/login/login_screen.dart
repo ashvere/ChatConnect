@@ -8,7 +8,8 @@ import '../../widgets/glass_card.dart';
 import '../../widgets/gradient_background.dart';
 import '../../services/auth_service.dart';
 import '../../services/backend_config.dart';
-import '../../widgets/resend_confirmation_button.dart';
+import '../../widgets/confirm_email_dialog.dart';
+import 'forgot_password_dialog.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -57,9 +58,41 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  Future<void> _google() async {
+    setState(() {
+      _submitting = true;
+      _error = null;
+      _unconfirmedEmail = null;
+    });
+    try {
+      await context.read<AuthService>().signInWithGoogle();
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+      }
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  Future<void> _forgotPassword() async {
+    final typed = _identifierController.text.trim();
+    final changed = await ForgotPasswordDialog.show(
+      context,
+      email: typed.contains('@') ? typed : '',
+    );
+    if (changed != true || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Password changed. Log in with your new password.'),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
+    final google = context.read<AuthService>().googleLoginAvailable;
     return Scaffold(
       body: GradientBackground(
         child: SafeArea(
@@ -131,9 +164,14 @@ class _LoginScreenState extends State<LoginScreen> {
                               style: const TextStyle(color: AppColors.error),
                             ),
                             if (_unconfirmedEmail != null)
-                              ResendConfirmationButton(
-                                key: ValueKey(_unconfirmedEmail),
-                                email: _unconfirmedEmail!,
+                              TextButton(
+                                onPressed: () => ConfirmEmailDialog.show(
+                                  context,
+                                  email: _unconfirmedEmail!,
+                                ),
+                                child: const Text(
+                                  'Enter the code from your email',
+                                ),
                               ),
                           ],
                           const SizedBox(height: 8),
@@ -141,7 +179,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             mainAxisAlignment: MainAxisAlignment.end,
                             children: [
                               TextButton(
-                                onPressed: () {},
+                                onPressed: _forgotPassword,
                                 child: const Text('Forgot Password?'),
                               ),
                             ],
@@ -160,31 +198,33 @@ class _LoginScreenState extends State<LoginScreen> {
                                   )
                                 : const Text('Log In'),
                           ),
-                          const SizedBox(height: 24),
-                          Row(
-                            children: [
-                              const Expanded(child: Divider()),
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
+                          if (google) ...[
+                            const SizedBox(height: 24),
+                            Row(
+                              children: [
+                                const Expanded(child: Divider()),
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                  ),
+                                  child: Text(
+                                    'or continue with',
+                                    style: textTheme.labelMedium,
+                                  ),
                                 ),
-                                child: Text(
-                                  'or continue with',
-                                  style: textTheme.labelMedium,
-                                ),
-                              ),
-                              const Expanded(child: Divider()),
-                            ],
-                          ),
-                          const SizedBox(height: 16),
-                          OutlinedButton.icon(
-                            onPressed: () {},
-                            icon: const Icon(
-                              PhosphorIconsRegular.googleLogo,
-                              color: AppColors.primary,
+                                const Expanded(child: Divider()),
+                              ],
                             ),
-                            label: const Text('Google'),
-                          ),
+                            const SizedBox(height: 16),
+                            OutlinedButton.icon(
+                              onPressed: _submitting ? null : _google,
+                              icon: const Icon(
+                                PhosphorIconsRegular.googleLogo,
+                                color: AppColors.primary,
+                              ),
+                              label: const Text('Google'),
+                            ),
+                          ],
                         ],
                       ),
                     ),

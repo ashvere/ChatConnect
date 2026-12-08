@@ -4,10 +4,13 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:provider/provider.dart';
 
 import '../../services/auth_service.dart';
+import '../../services/kai_settings.dart';
+import '../../services/student_support_service.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/clay.dart';
 import '../../widgets/glass_card.dart';
 import '../../widgets/gradient_background.dart';
+import 'danger_actions.dart';
 import 'edit_profile_sheet.dart';
 import 'home_widget_setting.dart';
 import 'reminder_setting.dart';
@@ -18,8 +21,10 @@ class ProfileScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
-    final auth = context.watch<AuthService>();
-    final user = auth.currentUser;
+    final user = context.watch<AuthService>().currentUser;
+    final kai = context.watch<KaiSettings>();
+    final deletionAsked =
+        context.watch<StudentSupportService>().deletionRequestedAt != null;
 
     return Scaffold(
       body: GradientBackground(
@@ -72,7 +77,7 @@ class ProfileScreen extends StatelessWidget {
                           ),
                           const SizedBox(width: 6),
                           Text(
-                            user?.kaiCompanionActive == true
+                            kai.chatOn
                                 ? '🤖 KAI COMPANION: ACTIVE'
                                 : '🤖 KAI COMPANION: OFF',
                             style: const TextStyle(
@@ -135,23 +140,28 @@ class ProfileScreen extends StatelessWidget {
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       title: const Text('Enable Kai Chat'),
-                      value: user?.kaiCompanionActive ?? true,
+                      value: kai.chatOn,
                       activeThumbColor: AppColors.primary,
-                      onChanged: auth.toggleKaiCompanion,
+                      onChanged: kai.setChatOn,
                     ),
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       title: const Text('AI Mood Insights'),
-                      value: true,
+                      subtitle: const Text("Kai's cards on the Insights tab"),
+                      value: kai.insightsOn,
                       activeThumbColor: AppColors.primary,
-                      onChanged: (_) {},
+                      onChanged: kai.setInsightsOn,
                     ),
-                    SwitchListTile(
+                    // Not a switch: the Terms of Care say messages are
+                    // always checked.
+                    const ListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('AI Crisis Detection'),
-                      value: true,
-                      activeThumbColor: AppColors.primary,
-                      onChanged: (_) {},
+                      title: Text('AI Crisis Detection'),
+                      subtitle: Text('Always on, to keep you safe'),
+                      trailing: Icon(
+                        PhosphorIconsFill.shieldCheck,
+                        color: AppColors.verified,
+                      ),
                     ),
                   ],
                 ),
@@ -204,6 +214,7 @@ class ProfileScreen extends StatelessWidget {
                     icon: PhosphorIconsFill.warning,
                     label: 'Crisis Resources',
                     danger: true,
+                    route: '/sos',
                   ),
                 ],
               ),
@@ -269,13 +280,17 @@ class ProfileScreen extends StatelessWidget {
                     ),
                     _DangerTile(
                       icon: PhosphorIconsFill.trash,
-                      label: 'Delete Account',
-                      onTap: () {},
+                      label: deletionAsked
+                          ? 'Deletion requested · Cancel'
+                          : 'Delete Account',
+                      onTap: () => deletionAsked
+                          ? cancelAccountDeletion(context)
+                          : requestAccountDeletion(context),
                     ),
                     _DangerTile(
                       icon: PhosphorIconsFill.database,
                       label: 'Clear AI Data',
-                      onTap: () {},
+                      onTap: () => clearAiData(context),
                     ),
                   ],
                 ),

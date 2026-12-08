@@ -13,6 +13,7 @@ import '../../widgets/glass_chip.dart';
 import '../../widgets/gradient_background.dart';
 import 'alert_card.dart';
 import 'counselor_widgets.dart';
+import 'handoff_card.dart';
 
 /// Counselor home: crisis alerts and appointment requests, live.
 class CounselorInboxScreen extends StatefulWidget {
@@ -25,7 +26,7 @@ class CounselorInboxScreen extends StatefulWidget {
 /// Which appointments the list shows.
 enum _ApptFilter { pending, accepted, rejected, cancelled }
 
-enum _InboxTab { alerts, appointments }
+enum _InboxTab { alerts, appointments, humans }
 
 class _CounselorInboxScreenState extends State<CounselorInboxScreen> {
   _InboxTab _tab = _InboxTab.alerts;
@@ -39,6 +40,7 @@ class _CounselorInboxScreenState extends State<CounselorInboxScreen> {
     final me = context.watch<AuthService>().currentUser;
 
     final office = context.watch<OfficeService>();
+    final handoffs = office.activeHandoffs;
 
     final alerts = _showClosed
         ? service.alerts.toList()
@@ -146,6 +148,17 @@ class _CounselorInboxScreenState extends State<CounselorInboxScreen> {
                       }),
                     ),
                   ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _StatTile(
+                      value: office.openHandoffCount,
+                      label: 'Asking for a human',
+                      color: AppColors.clayMint,
+                      icon: PhosphorIconsFill.userSwitch,
+                      iconColor: AppColors.clayMintInk,
+                      onTap: () => setState(() => _tab = _InboxTab.humans),
+                    ),
+                  ),
                 ],
               ),
               if ((service.error ?? office.error) != null) ...[
@@ -165,6 +178,12 @@ class _CounselorInboxScreenState extends State<CounselorInboxScreen> {
                     icon: PhosphorIconsFill.warningCircle,
                     selected: _tab == _InboxTab.alerts,
                     onTap: () => setState(() => _tab = _InboxTab.alerts),
+                  ),
+                  GlassChip(
+                    label: 'Talk to a human (${office.openHandoffCount})',
+                    icon: PhosphorIconsFill.userSwitch,
+                    selected: _tab == _InboxTab.humans,
+                    onTap: () => setState(() => _tab = _InboxTab.humans),
                   ),
                   GlassChip(
                     label: 'Appointments (${service.pendingAppointmentCount})',
@@ -234,6 +253,16 @@ class _CounselorInboxScreenState extends State<CounselorInboxScreen> {
                     padding: const EdgeInsets.only(bottom: 14),
                     child: CrisisAlertTile(alert: a),
                   ),
+              ] else if (_tab == _InboxTab.humans) ...[
+                if (handoffs.isEmpty)
+                  const CounselorEmptyCard(
+                    text: 'No students are asking for a human right now.',
+                  ),
+                for (final h in handoffs)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 14),
+                    child: HandoffCard(request: h),
+                  ),
               ] else ...[
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
@@ -274,7 +303,7 @@ class _CounselorInboxScreenState extends State<CounselorInboxScreen> {
   int _alertRank(CrisisAlert a) {
     if (!a.isOpen) return 3;
     if (a.status == CrisisAlertStatus.newAlert) {
-      return a.source == CrisisSource.keyword ? 0 : 1;
+      return a.source.isUrgent ? 0 : 1;
     }
     return 2;
   }

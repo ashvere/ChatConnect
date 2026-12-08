@@ -14,10 +14,10 @@ import '../../widgets/clay.dart';
 
 /// On every counselor page: a sound, a browser notification and a pop-up
 /// when a crisis alert arrives. The sound repeats every minute while a
-/// crisis-keyword alert has nobody handling it.
+/// urgent alert has nobody handling it. "Talk to a human" requests sound too.
 ///
 /// "Do not disturb" and "Offline" silence alerts Kai flagged, but never
-/// crisis-keyword alerts.
+/// crisis-keyword or Peer Facilitator alerts.
 class AlertWatcher extends StatefulWidget {
   const AlertWatcher({super.key, required this.child, required this.onOpen});
 
@@ -48,6 +48,7 @@ class _AlertWatcherState extends State<AlertWatcher> {
   void initState() {
     super.initState();
     _service.addListener(_check);
+    _office.addListener(_check);
     _repeat = Timer.periodic(const Duration(minutes: 1), (_) {
       if (_service.alerts.any((a) => _waiting(a) && _urgent(a))) {
         AlertNotifier.chime();
@@ -59,19 +60,29 @@ class _AlertWatcherState extends State<AlertWatcher> {
 
   static bool _waiting(CrisisAlert a) =>
       a.status == CrisisAlertStatus.newAlert && a.handledBy == null;
-  static bool _urgent(CrisisAlert a) => a.source == CrisisSource.keyword;
+  static bool _urgent(CrisisAlert a) => a.source.isUrgent;
 
   void _check() {
     final fresh = [
       for (final a in _service.alerts)
         if (_waiting(a) && _seen.add(a.id)) a,
     ];
+    var newRequest = false;
+    for (final h in _office.handoffs) {
+      if (h.isOpen && _seen.add(h.id)) newRequest = true;
+    }
     final quiet = _office.myStatus.presence != Presence.online;
     if (fresh.any((a) => _urgent(a) || !quiet)) {
       AlertNotifier.chime();
       AlertNotifier.notify(
         'New crisis alert',
         'A student may need help now. Open the Guidance Office inbox.',
+      );
+    } else if (newRequest && !quiet) {
+      AlertNotifier.chime();
+      AlertNotifier.notify(
+        'A student asked for a human',
+        'Open the Guidance Office inbox to respond.',
       );
     }
     final before = _toasts.length;
@@ -90,6 +101,7 @@ class _AlertWatcherState extends State<AlertWatcher> {
     _repeat.cancel();
     _settle?.cancel();
     _service.removeListener(_check);
+    _office.removeListener(_check);
     super.dispose();
   }
 

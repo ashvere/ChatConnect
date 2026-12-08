@@ -26,3 +26,6 @@ chatconnect/android/build/
 
 .vercel
 .env*
+
+# Supabase CLI local cache
+chatconnect/supabase/.temp/

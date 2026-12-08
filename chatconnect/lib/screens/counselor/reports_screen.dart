@@ -80,6 +80,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
   static String _sourceLabel(CrisisSource s) => switch (s) {
     CrisisSource.keyword => 'Crisis keywords',
     CrisisSource.ai => 'Flagged by Kai',
+    CrisisSource.peer => 'From Peer Facilitators',
   };
 
   @override

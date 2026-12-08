@@ -63,6 +63,7 @@ List<ReportSection> reportSections(OfficeReport r) => [
           switch (s) {
             CrisisSource.keyword => 'Crisis keywords',
             CrisisSource.ai => 'Flagged by Kai',
+            CrisisSource.peer => 'From Peer Facilitators',
           },
           '${r.alertsBySource[s]}',
         ),

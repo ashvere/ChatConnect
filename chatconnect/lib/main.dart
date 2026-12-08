@@ -13,8 +13,11 @@ import 'services/crisis_alert_reporter.dart';
 import 'services/demo/demo_store.dart';
 import 'services/insights_service.dart';
 import 'services/journal_service.dart';
+import 'services/kai_settings.dart';
 import 'services/home_widget_service.dart';
 import 'services/reminder_service.dart';
+import 'services/student_support_service.dart';
+import 'services/table_store.dart';
 import 'services/live_chat_repository.dart';
 import 'services/mock_auth_service.dart';
 import 'services/mood_service.dart';
@@ -81,7 +84,10 @@ class ChatConnectApp extends StatelessWidget {
         // The real (or demo) Guidance Office chat replaces the old canned
         // counselor replies in both modes.
         Provider<ChatRepository>(
-          create: (_) => LiveChatRepository(includeOfflineCounselor: false),
+          create: (_) => LiveChatRepository(
+            includeOfflineCounselor: false,
+            accessToken: () => client?.auth.currentSession?.accessToken,
+          ),
         ),
         ChangeNotifierProvider(
           create: (context) =>
@@ -89,7 +95,13 @@ class ChatConnectApp extends StatelessWidget {
         ),
         ChangeNotifierProvider(create: (_) => InsightsService()),
         ChangeNotifierProvider(
-          create: (_) => JournalService(withSamples: client == null),
+          create: (context) => JournalService(
+            context.read<AuthService>(),
+            withSamples: client == null,
+          ),
+        ),
+        ChangeNotifierProvider(
+          create: (context) => KaiSettings(context.read<AuthService>()),
         ),
         ChangeNotifierProvider(
           create: (context) => AppointmentService(
@@ -102,6 +114,25 @@ class ChatConnectApp extends StatelessWidget {
           create: (context) => client != null
               ? SupabaseCrisisAlertReporter(client)
               : DemoCrisisAlertReporter(store, context.read<AuthService>()),
+          // Right away, so alerts left from last time are sent on start.
+          lazy: false,
+          dispose: (_, r) => r.dispose(),
+        ),
+        Provider<TableStore>(
+          create: (context) {
+            if (client != null) return SupabaseTableStore(client);
+            final auth = context.read<AuthService>();
+            return store.tables..currentUid = () => auth.currentUser?.id;
+          },
+        ),
+        ChangeNotifierProvider(
+          create: (context) => StudentSupportService(
+            context.read<TableStore>(),
+            context.read<AuthService>(),
+          ),
+        ),
+        Provider(
+          create: (context) => PeerChatRepository(context.read<TableStore>()),
         ),
         Provider<CounselorChatRepository>(
           create: (context) => client != null

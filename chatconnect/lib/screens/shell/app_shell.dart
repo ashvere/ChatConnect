@@ -20,51 +20,66 @@ class AppShell extends StatelessWidget {
 
   int _currentIndex(BuildContext context) {
     final location = GoRouterState.of(context).matchedLocation;
-    if (location.startsWith('/chat/')) return 1;
+    if (location.startsWith('/chat/') || location.startsWith('/peers')) {
+      return 1;
+    }
     final index = _tabs.indexWhere((t) => t.path == location);
     return index == -1 ? 0 : index;
+  }
+
+  /// An open conversation (Kai, Guidance Office, peer) takes the full
+  /// screen; its header has its own back button.
+  static bool _inConversation(BuildContext context) {
+    final location = GoRouterState.of(context).matchedLocation;
+    return location.startsWith('/chat/') || location.startsWith('/peers/');
   }
 
   @override
   Widget build(BuildContext context) {
     final currentIndex = _currentIndex(context);
+    final showBar = !_inConversation(context);
     return Scaffold(
-      extendBody: true,
+      extendBody: showBar,
       body: child,
       // The bar floats over the page (extendBody), so a cream fade behind
       // it keeps scrolled content from peeking out under its rounded edges.
-      bottomNavigationBar: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              AppColors.background.withValues(alpha: 0),
-              AppColors.background,
-            ],
-            stops: const [0, 0.5],
-          ),
-        ),
-        child: SafeArea(
-          minimum: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-          child: Clay(
-            borderRadius: 32,
-            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: [
-                for (var i = 0; i < _tabs.length; i++)
-                  _NavIcon(
-                    icon: _tabs[i].icon,
-                    iconAsset: _tabs[i].iconAsset,
-                    selected: i == currentIndex,
-                    onTap: () => context.go(_tabs[i].path),
+      bottomNavigationBar: !showBar
+          ? null
+          : DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    AppColors.background.withValues(alpha: 0),
+                    AppColors.background,
+                  ],
+                  stops: const [0, 0.5],
+                ),
+              ),
+              child: SafeArea(
+                minimum: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                child: Clay(
+                  borderRadius: 32,
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 10,
+                    horizontal: 6,
                   ),
-              ],
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceAround,
+                    children: [
+                      for (var i = 0; i < _tabs.length; i++)
+                        _NavIcon(
+                          icon: _tabs[i].icon,
+                          iconAsset: _tabs[i].iconAsset,
+                          selected: i == currentIndex,
+                          onTap: () => context.go(_tabs[i].path),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
             ),
-          ),
-        ),
-      ),
     );
   }
 }

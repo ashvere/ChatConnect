@@ -184,11 +184,75 @@ class _DetailsCard extends StatelessWidget {
   final String studentId;
   final UserProfile? student;
 
+  Future<void> _togglePeer(BuildContext context, bool active) async {
+    final office = context.read<OfficeService>();
+    final name = context.read<CounselorService>().studentName(studentId);
+    var bio = office.peer(studentId)?.bio ?? '';
+    if (active) {
+      final yes = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text('Make $name a Peer Facilitator?'),
+          content: SizedBox(
+            width: 420,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Their name will appear in the student app and students '
+                  'can message them. Only approve students who agreed and '
+                  'finished your training. They get no access to alerts, '
+                  'appointments or notes.',
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  initialValue: bio,
+                  maxLength: 300,
+                  maxLines: 2,
+                  onChanged: (v) => bio = v,
+                  decoration: const InputDecoration(
+                    hintText: 'Short introduction shown to students',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Approve'),
+            ),
+          ],
+        ),
+      );
+      if (yes != true) return;
+    } else {
+      final yes = await confirmDialog(
+        context,
+        title: 'Remove $name as Peer Facilitator?',
+        text: 'They lose access to their peer chats right away.',
+        confirmLabel: 'Remove',
+      );
+      if (!yes) return;
+    }
+    if (!context.mounted) return;
+    await runCounselorAction(
+      context,
+      () => office.setPeer(studentId, active: active, name: name, bio: bio),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     final office = context.watch<OfficeService>();
     final assigned = office.assignedTo(studentId);
+    final isPeer = office.peer(studentId)?.active ?? false;
     final s = student;
     // Someone assigned who is no longer in the list still needs an entry.
     final known = office.counselors.any((c) => c.id == assigned);
@@ -197,12 +261,26 @@ class _DetailsCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (office.deletionRequests[studentId] case final asked?) ...[
+            Text(
+              'Asked for their account to be deleted on '
+              '${DateFormat('MMM d, y').format(asked)}. Resolve any open '
+              'alert, then ask the system administrator to delete it.',
+              style: textTheme.bodyMedium?.copyWith(color: AppColors.error),
+            ),
+            const SizedBox(height: 12),
+          ],
           if (s != null)
             Wrap(
               spacing: 24,
               runSpacing: 8,
               children: [
-                _Fact('Email', s.email),
+                _Fact(
+                  'Email',
+                  s.email.toLowerCase().endsWith('@wvsu.edu.ph')
+                      ? s.email
+                      : '${s.email} (personal, not WVSU)',
+                ),
                 _Fact('School ID', s.studentId),
                 _Fact('Course', s.course),
                 Column(
@@ -330,6 +408,14 @@ class _DetailsCard extends StatelessWidget {
                 ],
               ),
             ],
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            title: Text('Peer Facilitator', style: textTheme.bodyMedium),
+            value: isPeer,
+            activeThumbColor: AppColors.primary,
+            onChanged: (v) => _togglePeer(context, v),
           ),
         ],
       ),

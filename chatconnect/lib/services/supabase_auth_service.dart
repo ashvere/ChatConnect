@@ -1,9 +1,12 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/user_profile.dart';
 import 'auth_service.dart';
+import 'google_login.dart';
 
 /// Real sign-in backed by Supabase Auth plus the `profiles` table (which
 /// holds the student/counselor role — see supabase/migrations/).
@@ -41,6 +44,7 @@ class SupabaseAuthService extends AuthService {
       }
       return;
     }
+    if (_resetting) return;
     if (_currentUser?.id == session.user.id ||
         _pendingIdUser?.id == session.user.id) {
       return;
@@ -181,6 +185,93 @@ class SupabaseAuthService extends AuthService {
   }
 
   @override
+  bool get googleLoginAvailable =>
+      appRole == UserRole.student && GoogleLogin.available;
+
+  @override
+  Future<bool> signInWithGoogle() async {
+    final token = await GoogleLogin.idToken();
+    if (token == null) return false;
+    try {
+      final res = await _client.auth.signInWithIdToken(
+        provider: OAuthProvider.google,
+        idToken: token,
+      );
+      final user = res.user;
+      if (user == null) throw Exception('Google login failed. Try again.');
+      final profile = await _loadProfile(user.id);
+      if (profile.role != appRole) {
+        await signOut();
+        throw Exception(wrongAppMessage(appRole));
+      }
+      _currentUser = profile;
+      notifyListeners();
+      return true;
+    } on AuthException catch (e) {
+      await GoogleLogin.signOut();
+      throw Exception(
+        e.message.toLowerCase().contains('provider')
+            ? 'Google login is not turned on yet.'
+            : _friendly(e),
+      );
+    } on PostgrestException {
+      await signOut();
+      throw Exception('Could not open your account. Please try again.');
+    }
+  }
+
+  @override
+  Future<void> completeProfile({
+    required String fullName,
+    required String studentId,
+    required Gender gender,
+    required DateTime birthday,
+  }) async {
+    final user = _currentUser;
+    if (user == null) throw Exception('Please log in again.');
+    try {
+      // See supabase/migrations/20261203000000_google_login.sql.
+      await _client.rpc(
+        'complete_my_profile',
+        params: {
+          'p_full_name': fullName.trim(),
+          'p_student_id': studentId.trim().toUpperCase(),
+          'p_gender': gender.dbValue,
+          'p_birthday':
+              '${birthday.year.toString().padLeft(4, '0')}-'
+              '${birthday.month.toString().padLeft(2, '0')}-'
+              '${birthday.day.toString().padLeft(2, '0')}',
+        },
+      );
+    } on PostgrestException catch (e) {
+      if (e.code == 'PGRST202') {
+        throw Exception(
+          'This is not set up on the server yet. Ask the team to run the '
+          'google_login migration.',
+        );
+      }
+      if (e.message.contains('SCHOOL_ID_TAKEN')) {
+        throw Exception(
+          'This school ID already has an account. Log in with that account, '
+          'or ask the Guidance Office for help.',
+        );
+      }
+      // Already saved (e.g. the first reply was lost): just reload below.
+      if (!e.message.contains('PROFILE_COMPLETE')) {
+        throw Exception('Could not save your details. Please try again.');
+      }
+    } catch (_) {
+      throw Exception('Could not connect. Please try again.');
+    }
+    try {
+      _currentUser = await _loadProfile(user.id);
+    } catch (_) {
+      throw Exception('Could not connect. Please try again.');
+    }
+    notifyListeners();
+  }
+
+  @override
   Future<void> acceptTerms(String version) async {
     final user = _currentUser;
     if (user == null) throw Exception('Please log in again.');
@@ -239,17 +330,106 @@ class SupabaseAuthService extends AuthService {
   @override
   Future<void> signOut() async {
     await _client.auth.signOut();
+    if (appRole == UserRole.student) await GoogleLogin.signOut();
     _currentUser = null;
     _pendingIdUser = null;
     notifyListeners();
   }
 
-  /// Kept on-device only for now (no column for it yet).
+  /// Email whose reset code was accepted but whose password isn't set yet.
+  String? _resetEmail;
+
+  /// True while a reset is running: its temporary session is not a sign-in.
+  bool _resetting = false;
+
   @override
-  void toggleKaiCompanion(bool active) {
-    if (_currentUser == null) return;
-    _currentUser = _currentUser!.copyWith(kaiCompanionActive: active);
-    notifyListeners();
+  Future<void> sendPasswordReset(String email) async {
+    try {
+      await _client.auth.resetPasswordForEmail(email.trim().toLowerCase());
+    } on AuthException catch (e) {
+      throw Exception(_resetMessage(e));
+    }
+  }
+
+  @override
+  Future<void> resetPassword({
+    required String email,
+    required String code,
+    required String newPassword,
+  }) async {
+    final address = email.trim().toLowerCase();
+    _resetting = true;
+    try {
+      // The code works once; if only the new password was refused, keep going
+      // with the session it gave.
+      if (_resetEmail != address) {
+        await _client.auth.verifyOTP(
+          type: OtpType.recovery,
+          email: address,
+          token: code.trim(),
+        );
+        _resetEmail = address;
+      }
+      await _client.auth.updateUser(UserAttributes(password: newPassword));
+    } on AuthException catch (e) {
+      if (_resetEmail == null) _resetting = false;
+      throw Exception(_resetMessage(e));
+    } catch (_) {
+      if (_resetEmail == null) _resetting = false;
+      throw Exception('Could not connect. Please try again.');
+    }
+    await _endReset(everywhere: true);
+  }
+
+  @override
+  Future<void> cancelPasswordReset() async {
+    if (_resetEmail != null) await _endReset(everywhere: false);
+  }
+
+  Future<void> _endReset({required bool everywhere}) async {
+    _resetEmail = null;
+    try {
+      await _client.auth.signOut(
+        scope: everywhere ? SignOutScope.global : SignOutScope.local,
+      );
+    } catch (_) {
+      // The local session is gone either way.
+    } finally {
+      _resetting = false;
+    }
+  }
+
+  /// Problems that come back as raw JSON or network errors.
+  String? _serverMessage(AuthException e) {
+    final msg = e.message.toLowerCase();
+    if (msg.contains('error sending')) {
+      // The SMTP sender in Supabase refused or failed. Debug builds show the
+      // server's own words so the SMTP setting at fault can be found.
+      debugPrint('Supabase email error (${e.statusCode}): ${e.message}');
+      return kDebugMode
+          ? 'Email failed: ${e.message} (${e.statusCode})'
+          : 'We could not send the email right now. Please try again later.';
+    }
+    if (e is AuthRetryableFetchException ||
+        msg.contains('unexpected_failure')) {
+      return 'Could not connect to the server. Please try again.';
+    }
+    return null;
+  }
+
+  String _resetMessage(AuthException e) {
+    final msg = e.message.toLowerCase();
+    final server = _serverMessage(e);
+    if (server != null) return server;
+    if (msg.contains('rate limit') ||
+        msg.contains('security purposes') ||
+        e.statusCode == '429') {
+      return 'Please wait a minute before trying again.';
+    }
+    if (msg.contains('expired') || msg.contains('invalid')) {
+      return 'That code is wrong or expired. Cancel and ask for a new one.';
+    }
+    return e.message;
   }
 
   @override
@@ -286,10 +466,7 @@ class SupabaseAuthService extends AuthService {
       }
       throw Exception(e.message);
     }
-    final kai = user.kaiCompanionActive;
-    _currentUser = (await _loadProfile(
-      user.id,
-    )).copyWith(kaiCompanionActive: kai);
+    _currentUser = await _loadProfile(user.id);
     notifyListeners();
   }
 
@@ -313,8 +490,51 @@ class SupabaseAuthService extends AuthService {
     }
   }
 
+  @override
+  Future<void> confirmEmail({
+    required String email,
+    required String code,
+  }) async {
+    final address = email.trim().toLowerCase();
+    final User? user;
+    try {
+      final res = await _client.auth.verifyOTP(
+        type: OtpType.signup,
+        email: address,
+        token: code.trim(),
+      );
+      user = res.user;
+    } on AuthException catch (e) {
+      final msg = e.message.toLowerCase();
+      if (msg.contains('expired') || msg.contains('invalid')) {
+        throw Exception(
+          'That code is wrong or expired. Tap "Resend" for a new one.',
+        );
+      }
+      throw Exception(_resetMessage(e));
+    } catch (_) {
+      throw Exception('Could not connect. Please try again.');
+    }
+    if (user == null) throw Exception('Please try again.');
+    try {
+      final profile = await _loadProfile(user.id);
+      if (profile.role != appRole) {
+        await _client.auth.signOut();
+        throw Exception(wrongAppMessage(appRole));
+      }
+      _currentUser = profile;
+      notifyListeners();
+    } on PostgrestException {
+      // Confirmed, but the profile didn't load: logging in will work.
+      await _client.auth.signOut();
+      throw Exception('Your email is confirmed. Please log in.');
+    }
+  }
+
   String _friendly(AuthException e) {
     final msg = e.message.toLowerCase();
+    final server = _serverMessage(e);
+    if (server != null) return server;
     if (msg.contains('invalid login')) return 'Wrong email or password.';
     if (msg.contains('already registered') || msg.contains('already exists')) {
       return 'This email already has an account. Try logging in instead.';

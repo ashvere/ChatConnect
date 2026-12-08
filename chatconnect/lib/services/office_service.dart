@@ -12,7 +12,8 @@ import 'office_report.dart';
 import 'table_store.dart';
 
 /// Guidance Office tools beyond the inbox: availability, out-of-office,
-/// assignments, referrals, access log and reports. Counselor app only.
+/// "talk to a human" requests, assignments, referrals, Peer Facilitators,
+/// access log and reports. Counselor app only.
 class OfficeService extends ChangeNotifier {
   OfficeService(this._db, this._auth) {
     _auth.addListener(_onAuthChanged);
@@ -27,6 +28,11 @@ class OfficeService extends ChangeNotifier {
   OfficeSettings settings = const OfficeSettings();
   List<WorkHours> hours = [];
   List<BlockedTime> blocks = [];
+  List<HandoffRequest> handoffs = [];
+  List<PeerFacilitator> peers = [];
+
+  /// Students who asked for their account to be deleted, and when.
+  Map<String, DateTime> deletionRequests = {};
   List<UserProfile> counselors = [];
   Map<String, String> _assigned = {};
   Map<String, CounselorStatus> _statuses = {};
@@ -45,7 +51,22 @@ class OfficeService extends ChangeNotifier {
   String? get me => _activeFor;
   String _requireMe() => me ?? (throw Exception('Please sign in again.'));
 
+  List<HandoffRequest> get activeHandoffs =>
+      handoffs.where((h) => h.isActive).toList()..sort(
+        (a, b) => a.isOpen != b.isOpen
+            ? (a.isOpen ? -1 : 1)
+            : a.createdAt.compareTo(b.createdAt),
+      );
+  int get openHandoffCount => handoffs.where((h) => h.isOpen).length;
+
   String? assignedTo(String studentId) => _assigned[studentId];
+
+  PeerFacilitator? peer(String userId) {
+    for (final p in peers) {
+      if (p.userId == userId) return p;
+    }
+    return null;
+  }
 
   List<WorkHours> get myHours =>
       hours.where((h) => h.counselorId == me).toList()..sort(
@@ -69,6 +90,9 @@ class OfficeService extends ChangeNotifier {
     settings = const OfficeSettings();
     hours = [];
     blocks = [];
+    handoffs = [];
+    peers = [];
+    deletionRequests = {};
     counselors = [];
     _assigned = {};
     _statuses = {};
@@ -116,6 +140,25 @@ class OfficeService extends ChangeNotifier {
     listen(
       'counselor_blocks',
       (rows) => blocks = rows.map(BlockedTime.fromRow).toList(),
+    );
+    listen(
+      'handoff_requests',
+      (rows) => handoffs = rows.map(HandoffRequest.fromRow).toList(),
+    );
+    listen(
+      'peer_facilitators',
+      (rows) => peers = rows.map(PeerFacilitator.fromRow).toList(),
+      key: const ['user_id'],
+    );
+    listen(
+      'account_deletion_requests',
+      (rows) => deletionRequests = {
+        for (final r in rows)
+          r['student_id'] as String: DateTime.parse(
+            r['requested_at'] as String,
+          ).toLocal(),
+      },
+      key: const ['student_id'],
     );
     listen(
       'student_assignments',
@@ -318,6 +361,19 @@ class OfficeService extends ChangeNotifier {
     if (changed.isEmpty) throw Exception('Settings could not be saved.');
   }
 
+  // ----------------------------------------------------- talk to a human
+  /// Returns false when another counselor already took it, or the student
+  /// went back to Kai.
+  Future<bool> acceptHandoff(String id) async => (await _db.update(
+    'handoff_requests',
+    {'id': id, 'status': 'open'},
+    {'status': 'accepted', 'accepted_by': _requireMe()},
+  )).isNotEmpty;
+
+  Future<void> closeHandoff(String id) async {
+    await _db.update('handoff_requests', {'id': id}, {'status': 'closed'});
+  }
+
   // --------------------------------------------- assignment and referral
   Future<void> assign(String studentId, String counselorId) =>
       _db.upsert('student_assignments', {
@@ -355,6 +411,20 @@ class OfficeService extends ChangeNotifier {
             rows.map(Referral.fromRow).toList()
               ..sort((a, b) => b.createdAt.compareTo(a.createdAt)),
       );
+
+  // --------------------------------------------------------------- peers
+  Future<void> setPeer(
+    String userId, {
+    required bool active,
+    required String name,
+    String? bio,
+  }) => _db.upsert('peer_facilitators', {
+    'user_id': userId,
+    'display_name': name, // the server uses the profile name instead
+    'active': active,
+    'added_by': _requireMe(),
+    'bio': ?bio?.trim(),
+  }, onConflict: 'user_id');
 
   // --------------------------------------------------------- alert history
   /// Newest first.

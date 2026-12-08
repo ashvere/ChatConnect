@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../../models/insights_models.dart';
 import '../../models/mood_entry.dart';
 import '../../services/insights_service.dart';
+import '../../services/kai_settings.dart';
 import '../../services/mood_service.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/breathing_exercise.dart';
@@ -110,6 +111,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     final insights = context.watch<InsightsService>();
+    final kaiInsights = context.watch<KaiSettings?>()?.insightsOn ?? true;
     final summary = insights.weeklySummary;
     final mood = context.watch<MoodService>();
     final trend = _trend(mood.entries, _rangeIndex);
@@ -160,38 +162,40 @@ class _InsightsScreenState extends State<InsightsScreen> {
                 ),
               ),
               const SizedBox(height: 24),
-              GlassCard(
-                color: AppColors.clayLavender,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        const ClayIconBadge(
-                          icon: PhosphorIconsFill.brain,
-                          color: AppColors.claySurface,
-                          iconColor: AppColors.clayLavenderInk,
-                          size: 38,
-                        ),
-                        const SizedBox(width: 12),
-                        Text("Kai's Insight", style: textTheme.headlineSmall),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Text(insights.kaiInsight, style: textTheme.bodyMedium),
-                    const SizedBox(height: 16),
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton.icon(
-                        onPressed: () {},
-                        icon: const Icon(PhosphorIconsFill.arrowRight),
-                        label: const Text('View AI Recommendations'),
+              if (kaiInsights) ...[
+                GlassCard(
+                  color: AppColors.clayLavender,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const ClayIconBadge(
+                            icon: PhosphorIconsFill.brain,
+                            color: AppColors.claySurface,
+                            iconColor: AppColors.clayLavenderInk,
+                            size: 38,
+                          ),
+                          const SizedBox(width: 12),
+                          Text("Kai's Insight", style: textTheme.headlineSmall),
+                        ],
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 12),
+                      Text(insights.kaiInsight, style: textTheme.bodyMedium),
+                      const SizedBox(height: 16),
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton.icon(
+                          onPressed: () {},
+                          icon: const Icon(PhosphorIconsFill.arrowRight),
+                          label: const Text('View AI Recommendations'),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: 24),
+                const SizedBox(height: 24),
+              ],
               GlassCard(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -369,32 +373,34 @@ class _InsightsScreenState extends State<InsightsScreen> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 12),
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: AppColors.clayButter,
-                        borderRadius: BorderRadius.circular(18),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(
-                            PhosphorIconsFill.lightbulb,
-                            color: AppColors.clayButterInk,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'Kai suggests focusing on sleep quality this weekend.',
-                              style: TextStyle(
-                                color: AppColors.ink,
-                                fontSize: 13,
+                    if (kaiInsights) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppColors.clayButter,
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              PhosphorIconsFill.lightbulb,
+                              color: AppColors.clayButterInk,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Kai suggests focusing on sleep quality this weekend.',
+                                style: TextStyle(
+                                  color: AppColors.ink,
+                                  fontSize: 13,
+                                ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),

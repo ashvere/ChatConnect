@@ -30,10 +30,48 @@ abstract class AuthService extends ChangeNotifier {
   /// readable message when it can't be sent (e.g. asked again too soon).
   Future<void> resendConfirmation(String email);
 
+  /// Confirms a new account with the [code] from the confirmation email and
+  /// signs the student in. Throws with a readable message.
+  Future<void> confirmEmail({required String email, required String code});
+
   Future<void> signOut();
 
-  /// Turns the Kai companion on or off for the signed-in user.
-  void toggleKaiCompanion(bool active);
+  /// Whether the login screen shows the Google button.
+  bool get googleLoginAvailable => false;
+
+  /// Logs in with Google, creating the student account the first time.
+  /// Returns false when the student closes Google's picker.
+  Future<bool> signInWithGoogle() async =>
+      throw UnsupportedError('Google login is only in the student app.');
+
+  /// A student whose school ID isn't known yet (first Google login).
+  bool get needsProfile {
+    final user = currentUser;
+    return user != null && !user.isCounselor && user.studentId.isEmpty;
+  }
+
+  /// Saves the details Google doesn't give. The school ID can be set once.
+  Future<void> completeProfile({
+    required String fullName,
+    required String studentId,
+    required Gender gender,
+    required DateTime birthday,
+  }) async => throw UnsupportedError('Only used in the student app.');
+
+  /// Emails a password reset code to [email]. Succeeds even when no account
+  /// has that email, so it can't be used to look up students.
+  Future<void> sendPasswordReset(String email);
+
+  /// Sets [newPassword] using the emailed [code]. The student then logs in
+  /// with it. Throws with a readable message.
+  Future<void> resetPassword({
+    required String email,
+    required String code,
+    required String newPassword,
+  });
+
+  /// Leaves a reset that was started but not finished.
+  Future<void> cancelPasswordReset() async {}
 
   /// Saves the editable parts of the signed-in user's profile. School ID,
   /// email and role can't be changed here. Throws with a readable message
